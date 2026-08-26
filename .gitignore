@@ -1,0 +1,18 @@
+# Compiled binaries and objects
+*.exe
+*.o
+*.obj
+
+# Disk images and carved evidence outputs
+*.img
+*.raw
+*.dd
+*.e01
+Recovered_Digital_Evidence/
+Forensic_Recovered_Artifacts/
+Carved_Artifacts/
+
+# Audit logs and parity manifests
+audit_trail.log
+tamper_resistant_audit.txt
+.forensic_parity.vault

@@ -1,0 +1,6 @@
+2026-08-26 23:58:55 | [SYSTEM_CORE] | INITIALIZE | OK | Coordinating forensic sanitization and recovery engines | KEYED_SIG:9e6cb11a70e55874
+2026-08-26 23:58:55 | [PARITY_VAULT] | LOAD_FROM_DRIVE | SUCCESS | Loaded 2 records. | KEYED_SIG:04eb2d2f05841d4b
+2026-08-26 23:58:55 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\.GamingRoot | KEYED_SIG:13118968be52ec93
+2026-08-26 23:58:56 | [PARITY_VAULT] | REGISTER_KEYED | OK | D:\Audacity_Installer_via_MuseHub.exe | HMAC:bf1a6cb334190d06 | KEYED_SIG:4e464dcc2a90a8a8
+2026-08-26 23:58:56 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\desktop.ini | KEYED_SIG:9876c0c9b5a2508f
+2026-08-26 23:59:11 | [SYSTEM_CORE] | SHUTDOWN | OK | Platform session completed cleanly | KEYED_SIG:41983a0f207a2fbd
