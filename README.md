@@ -29,7 +29,7 @@ A comprehensive C++ application built for cybersecurity professionals and forens
 
 ## How to Compile (MinGW PowerShell)
 
-Open PowerShell as an Administrator, navigate to the `SEFT` directory, and run the following command to compile the entire project into a single executable:
+Open PowerShell as an Administrator, navigate to the `SIH26` directory, and run the following command to compile the entire project into a single executable:
 
 ```powershell
 g++ -std=c++17 -O3 -mwindows -DNOMINMAX -ICommon -IDriveEraserModule -IFileEraserModule -IFileCarverModule `
