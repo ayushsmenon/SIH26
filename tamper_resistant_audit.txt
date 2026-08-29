@@ -1,15 +1,100 @@
-==============================================================================
-      INTEGRITY AUDIT & KEYED PARITY MANIFEST REPORT                 
-      Generated: 2026-08-28 22:40:52
-==============================================================================
+================================================================================
+  ForensiX  |  Unified Forensic Sanitization & Recovery Platform
+================================================================================
+  Report Type  : Integrity Audit & Evidence Chain-of-Custody Manifest
+  Generated    : 2026-08-29 17:05:14
+  Erasure Std  : NIST SP 800-88 Rev.1 | DoD 5220.22-M
+  Hash Algo    : HMAC-SHA256 (RFC 2104) + FNV-1a64 Triage
+  Log Integrity: Hash-Chained Audit Entries (tamper-evident)
+  Vault Status : Tamper-Resistant Parity Vault | Write-Blocker Enforced
+================================================================================
 
---- PARITY VAULT ENTRIES ---
-[ACTIVE_TRACKED] D:\.GamingRoot (28 B) | HMAC: ccd967c7681d5b17 | 2026-08-28 22:40:02
-[ACTIVE_TRACKED] D:\desktop.ini (0 B) | HMAC: a5f3c291b874de13 | 2026-08-28 22:40:02
-[ACTIVE_TRACKED] D:\Audacity_Installer_via_MuseHub.exe (42343752 B) | HMAC: bf1a6cb334190d06 | 2026-08-28 22:40:02
-[ACTIVE_TRACKED] D:\imager_2.0.11.1.exe (22498400 B) | HMAC: 356d38ea7b8cc19d | 2026-08-28 22:40:02
+--- PARITY VAULT ENTRIES (14 records) ---
+  [ACTIVE_TRACKED]
+   Path      : D:\!!g5ptB_qhlogs.txt
+   Size      : 1374 bytes
+   HMAC-SHA256: 32879e8bee969a65763bd10be43d8aa12d02c7858aecf9bf45b228dd0561abdf
+   Timestamp : 2026-08-29 17:04:55
 
---- AUDIT TRAIL RECORDS ---
+  [ACTIVE_TRACKED]
+   Path      : D:\!!gB9TE_qhlogs.txt
+   Size      : 1374 bytes
+   HMAC-SHA256: 32879e8bee969a65763bd10be43d8aa12d02c7858aecf9bf45b228dd0561abdf
+   Timestamp : 2026-08-29 17:04:55
+
+  [ACTIVE_TRACKED]
+   Path      : D:\!qhlogs.doc
+   Size      : 22528 bytes
+   HMAC-SHA256: 40d824a81effc91f969e9bc5fa545c135169c8f3a1c7b9d8e5ae2992f9313e83
+   Timestamp : 2026-08-29 17:04:55
+
+  [ACTIVE_TRACKED]
+   Path      : D:\1GGXHR7_qhlogs.csv
+   Size      : 687 bytes
+   HMAC-SHA256: 21c75f74398505a0dacc185da11809d0e4ba2500178f5a548d2ce40ca1e2751c
+   Timestamp : 2026-08-29 17:04:55
+
+  [ACTIVE_TRACKED]
+   Path      : D:\1VGNblB_qhlogs.csv
+   Size      : 687 bytes
+   HMAC-SHA256: 21c75f74398505a0dacc185da11809d0e4ba2500178f5a548d2ce40ca1e2751c
+   Timestamp : 2026-08-29 17:04:55
+
+  [ACTIVE_TRACKED]
+   Path      : D:\a7PcoKQ_qhlogs.doc
+   Size      : 24576 bytes
+   HMAC-SHA256: 6639abf68151822d077e5d854c8026a711cc60bbb2f0971621635355c5f71249
+   Timestamp : 2026-08-29 17:04:55
+
+  [ACTIVE_TRACKED]
+   Path      : D:\alI1yPe_qhlogs.doc
+   Size      : 24576 bytes
+   HMAC-SHA256: 6639abf68151822d077e5d854c8026a711cc60bbb2f0971621635355c5f71249
+   Timestamp : 2026-08-29 17:04:55
+
+  [ACTIVE_TRACKED]
+   Path      : D:\apurva - Shortcut.lnk
+   Size      : 724 bytes
+   HMAC-SHA256: 9d40b9f6361764e37b38ecf202a2768a589ef5befc705d4297cb8209ad3a6cd8
+   Timestamp : 2026-08-29 17:04:55
+
+  [ACTIVE_TRACKED]
+   Path      : D:\apurva.pdf
+   Size      : 76180949 bytes
+   HMAC-SHA256: da73f301a6a63b6067101e0a8023269487bdb3c1673fc2c1d9aa6dd37dae1569
+   Timestamp : 2026-08-29 17:04:56
+
+  [ACTIVE_TRACKED]
+   Path      : D:\QHISE64.EXE
+   Size      : 469339568 bytes
+   HMAC-SHA256: 6a8f65dd0d87807c4014a3c5ab42c8317ef31701a795168d9b3550d7a76ce370
+   Timestamp : 2026-08-29 17:04:58
+
+  [ACTIVE_TRACKED]
+   Path      : D:\tQlrEI7_qhlogs.log
+   Size      : 709 bytes
+   HMAC-SHA256: f6b6c7c42e4ad118998a43f14dceaff5bfb6ed653d24225bbcfbd7a17eb7795e
+   Timestamp : 2026-08-29 17:04:58
+
+  [ACTIVE_TRACKED]
+   Path      : D:\txbtXti_qhlogs.log
+   Size      : 709 bytes
+   HMAC-SHA256: f6b6c7c42e4ad118998a43f14dceaff5bfb6ed653d24225bbcfbd7a17eb7795e
+   Timestamp : 2026-08-29 17:04:58
+
+  [ACTIVE_TRACKED]
+   Path      : D:\zbipjaF_qhlogs.xls
+   Size      : 80896 bytes
+   HMAC-SHA256: c6133cb2935f089820ee56d3e7ed41cc172763e655f4f6825399deb471fa1fa0
+   Timestamp : 2026-08-29 17:04:58
+
+  [ACTIVE_TRACKED]
+   Path      : D:\zSm3pBw_qhlogs.xls
+   Size      : 80896 bytes
+   HMAC-SHA256: c6133cb2935f089820ee56d3e7ed41cc172763e655f4f6825399deb471fa1fa0
+   Timestamp : 2026-08-29 17:04:58
+
+--- AUDIT TRAIL (hash-chained entries) ---
 2026-08-26 23:58:55 | [SYSTEM_CORE] | INITIALIZE | OK | Coordinating forensic sanitization and recovery engines | KEYED_SIG:9e6cb11a70e55874
 2026-08-26 23:58:55 | [PARITY_VAULT] | LOAD_FROM_DRIVE | SUCCESS | Loaded 2 records. | KEYED_SIG:04eb2d2f05841d4b
 2026-08-26 23:58:55 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\.GamingRoot | KEYED_SIG:13118968be52ec93
@@ -108598,3 +108683,112 @@
 2026-08-28 22:40:24 | [VSS_ENGINE] | PROBE_SNAPSHOTS | SUCCESS | Discovered 0 Volume Shadow Copies. | KEYED_SIG:01ca94bb587c7766
 2026-08-28 22:40:27 | [WRITE_BLOCKER] | INTEGRITY_CHECK | PASSED_PROTECTED | Target write attempts strictly denied: E: | KEYED_SIG:50930f99c24138e5
 2026-08-28 22:40:30 | [DriveEraser] | ValidateTarget | FAILED | Size 0: E: | KEYED_SIG:d6b8cc14af7a76fe
+2026-08-28 22:40:58 | [SYSTEM_CORE] | SHUTDOWN | OK | Platform session completed cleanly | KEYED_SIG:2453cae87496b389
+2026-08-28 22:47:41 | [SYSTEM_CORE] | INITIALIZE | OK | Coordinating forensic sanitization and recovery engines | KEYED_SIG:1def9f62efd97978
+2026-08-28 22:47:41 | [PARITY_VAULT] | LOAD_FROM_DRIVE | SUCCESS | Loaded 2 records. | KEYED_SIG:b26a7c5168705c97
+2026-08-28 22:47:41 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\.GamingRoot | KEYED_SIG:dad57153bb7d3347
+2026-08-28 22:47:41 | [PARITY_VAULT] | REGISTER_KEYED | OK | D:\Audacity_Installer_via_MuseHub.exe | HMAC:bf1a6cb334190d06 | KEYED_SIG:f8fa3429bf751e9b
+2026-08-28 22:47:41 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\desktop.ini | KEYED_SIG:eca355824d712e44
+2026-08-28 22:47:41 | [PARITY_VAULT] | REGISTER_KEYED | OK | D:\imager_2.0.11.1.exe | HMAC:356d38ea7b8cc19d | KEYED_SIG:81a8c3de11600cb9
+2026-08-28 22:47:59 | [DriveEraser] | LEGACY_FALLBACK | INFO | Executing software overwrite on legacy storage: E: | KEYED_SIG:1783548f3e2a8dba
+2026-08-28 22:48:03 | [WRITE_BLOCKER] | INTEGRITY_CHECK | PASSED_PROTECTED | Target write attempts strictly denied: E: | KEYED_SIG:4a288c58321dc82f
+2026-08-28 22:48:27 | [SYSTEM_CORE] | SHUTDOWN | OK | Platform session completed cleanly | KEYED_SIG:249d76472308ac7f
+2026-08-28 22:48:50 | [SYSTEM_CORE] | INITIALIZE | OK | Coordinating forensic sanitization and recovery engines | KEYED_SIG:3719285d7a4869c5
+2026-08-28 22:48:50 | [PARITY_VAULT] | LOAD_FROM_DRIVE | SUCCESS | Loaded 2 records. | KEYED_SIG:774ff64c9abed81c
+2026-08-28 22:48:50 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\.GamingRoot | KEYED_SIG:8a8ff868dbfecadc
+2026-08-28 22:48:50 | [PARITY_VAULT] | REGISTER_KEYED | OK | D:\Audacity_Installer_via_MuseHub.exe | HMAC:bf1a6cb334190d06 | KEYED_SIG:883e46153dcd4bc8
+2026-08-28 22:48:50 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\desktop.ini | KEYED_SIG:0417a87b84ccb52f
+2026-08-28 22:48:50 | [PARITY_VAULT] | REGISTER_KEYED | OK | D:\imager_2.0.11.1.exe | HMAC:356d38ea7b8cc19d | KEYED_SIG:d52867866092b774
+2026-08-28 22:48:56 | [PARITY_VAULT] | REGISTER_KEYED | OK | E:\2024_Predator_Default_3840x2400.jpg | HMAC:61ba24a7170eebd4 | KEYED_SIG:3a8967de9af79927
+2026-08-28 22:48:56 | [PARITY_VAULT] | REGISTER_KEYED | OK | E:\2024_Predator_option_01_3840x2400.jpg | HMAC:5229842775bf9880 | KEYED_SIG:727b1aa3f60dac45
+2026-08-28 22:48:56 | [PARITY_VAULT] | REGISTER_KEYED | OK | E:\2024_Predator_option_02_3840x2400.jpg | HMAC:f41be21da3640dea | KEYED_SIG:09ba9f1365651be7
+2026-08-28 22:48:57 | [PARITY_VAULT] | PERSIST_TO_DRIVE | SUCCESS | E:\.forensic_parity.vault | KEYED_SIG:b9ea400c141a73cb
+2026-08-28 22:49:03 | [PARITY_VAULT] | LOAD_FROM_DRIVE | SUCCESS | Loaded 7 records. | KEYED_SIG:7eda42d43ba2746e
+2026-08-28 22:49:15 | [FileEraser] | ShredAndCleanseMetadata | SUCCESS | E:\2024_Predator_option_02_3840x2400.jpg | KEYED_SIG:884158aa2081fac7
+2026-08-28 22:49:15 | [PARITY_VAULT] | STATE_CHANGE | SUCCESS | E:\2024_Predator_option_02_3840x2400.jpg -> SECURELY_ERASED | KEYED_SIG:ec52b69f92ca0adc
+2026-08-28 22:49:16 | [PARITY_VAULT] | UPDATE_RECORD | OK | E:\2024_Predator_Default_3840x2400.jpg | KEYED_SIG:34bd2e66336a7216
+2026-08-28 22:49:16 | [PARITY_VAULT] | UPDATE_RECORD | OK | E:\2024_Predator_option_01_3840x2400.jpg | KEYED_SIG:857d059d3fbf968a
+2026-08-28 22:49:17 | [WRITE_BLOCKER] | INTEGRITY_CHECK | PASSED_PROTECTED | Target write attempts strictly denied: E: | KEYED_SIG:b545110e5447df27
+2026-08-28 22:53:47 | [WRITE_BLOCKER] | INTEGRITY_CHECK | PASSED_PROTECTED | Target write attempts strictly denied: E: | KEYED_SIG:8126d1addd5eb74b
+2026-08-28 22:53:48 | [WRITE_BLOCKER] | INTEGRITY_CHECK | PASSED_PROTECTED | Target write attempts strictly denied: E: | KEYED_SIG:057bee0275dfa84c
+2026-08-28 22:54:00 | [SYSTEM_CORE] | SHUTDOWN | OK | Platform session completed cleanly | KEYED_SIG:eaee0c8e9afe84ef
+2026-08-28 22:54:02 | [SYSTEM_CORE] | INITIALIZE | OK | Coordinating forensic sanitization and recovery engines | KEYED_SIG:c1936d1f1000cb79
+2026-08-28 22:54:02 | [PARITY_VAULT] | LOAD_FROM_DRIVE | SUCCESS | Loaded 2 records. | KEYED_SIG:bb4fd0fa7a4b9838
+2026-08-28 22:54:02 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\.GamingRoot | KEYED_SIG:0e4b989e8016d620
+2026-08-28 22:54:02 | [PARITY_VAULT] | REGISTER_KEYED | OK | D:\Audacity_Installer_via_MuseHub.exe | HMAC:bf1a6cb334190d06 | KEYED_SIG:8f87a0fe93bbbccc
+2026-08-28 22:54:02 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\desktop.ini | KEYED_SIG:1733e39c1df00053
+2026-08-28 22:54:02 | [PARITY_VAULT] | REGISTER_KEYED | OK | D:\imager_2.0.11.1.exe | HMAC:356d38ea7b8cc19d | KEYED_SIG:2c7d387079748730
+2026-08-28 22:54:06 | [PARITY_VAULT] | LOAD_FROM_DRIVE | SUCCESS | Loaded 7 records. | KEYED_SIG:09462d3f6f049ea9
+2026-08-28 22:54:06 | [PARITY_VAULT] | UPDATE_RECORD | OK | E:\2024_Predator_Default_3840x2400.jpg | KEYED_SIG:24467acad0798a7b
+2026-08-28 22:54:06 | [PARITY_VAULT] | UPDATE_RECORD | OK | E:\2024_Predator_option_01_3840x2400.jpg | KEYED_SIG:e56a862571a32113
+2026-08-28 22:54:08 | [WRITE_BLOCKER] | INTEGRITY_CHECK | PASSED_PROTECTED | Target write attempts strictly denied: E: | KEYED_SIG:0b8898326a922f05
+2026-08-28 23:53:41 | [SYSTEM_CORE] | INITIALIZE | OK | Coordinating forensic sanitization and recovery engines | KEYED_SIG:4ced994862d9ddb8
+2026-08-28 23:53:41 | [PARITY_VAULT] | LOAD_FROM_DRIVE | SUCCESS | Loaded 2 records. | KEYED_SIG:44559d4b294a0657
+2026-08-28 23:53:41 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\.GamingRoot | KEYED_SIG:27c73170af73cd07
+2026-08-28 23:53:41 | [PARITY_VAULT] | REGISTER_KEYED | OK | D:\Audacity_Installer_via_MuseHub.exe | HMAC:bf1a6cb334190d06 | KEYED_SIG:85286d8e0158c8db
+2026-08-28 23:53:41 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\desktop.ini | KEYED_SIG:d03cbd4fe0b01c04
+2026-08-28 23:53:41 | [PARITY_VAULT] | REGISTER_KEYED | OK | D:\imager_2.0.11.1.exe | HMAC:356d38ea7b8cc19d | KEYED_SIG:77bba4eb84676d79
+2026-08-28 23:53:45 | [PARITY_VAULT] | LOAD_FROM_DRIVE | SUCCESS | Loaded 7 records. | KEYED_SIG:1b0ff0fc8e13a6ee
+2026-08-28 23:53:45 | [PARITY_VAULT] | UPDATE_RECORD | OK | E:\2024_Predator_Default_3840x2400.jpg | KEYED_SIG:78bd74fa95ace1c4
+2026-08-28 23:53:45 | [PARITY_VAULT] | UPDATE_RECORD | OK | E:\2024_Predator_option_01_3840x2400.jpg | KEYED_SIG:c1d0bbd73440fdac
+2026-08-28 23:54:07 | [FileEraser] | ShredAndCleanseMetadata | SUCCESS | E:\2024_Predator_option_01_3840x2400.jpg | KEYED_SIG:0021764289a38d70
+2026-08-28 23:54:07 | [PARITY_VAULT] | STATE_CHANGE | SUCCESS | E:\2024_Predator_option_01_3840x2400.jpg -> SECURELY_ERASED | KEYED_SIG:b60437e5369886c5
+2026-08-28 23:54:07 | [PARITY_VAULT] | UPDATE_RECORD | OK | E:\2024_Predator_Default_3840x2400.jpg | KEYED_SIG:6ea9f298116c79ef
+2026-08-28 23:55:48 | [PARITY_VAULT] | LOAD_FROM_DRIVE | SUCCESS | Loaded 7 records. | KEYED_SIG:0c9eb5397f5ee33d
+2026-08-28 23:55:48 | [TAMPER_ALARM] | INTEGRITY_VIOLATION | CRITICAL | E:\2024_Predator_Default_3840x2400.jpg was removed without sanctioned secure shredding! | KEYED_SIG:a83f032fda9d3432
+2026-08-28 23:56:05 | [WRITE_BLOCKER] | INTEGRITY_CHECK | PASSED_PROTECTED | Target write attempts strictly denied: E: | KEYED_SIG:a80e2457082393db
+2026-08-28 23:59:46 | [SYSTEM_CORE] | SHUTDOWN | OK | Platform session completed cleanly | KEYED_SIG:865597c50d2f28e7
+2026-08-29 00:02:43 | [SYSTEM_CORE] | INITIALIZE | OK | Coordinating forensic sanitization and recovery engines | KEYED_SIG:0dbcc1d8bcbf87d2
+2026-08-29 00:02:43 | [PARITY_VAULT] | LOAD_FROM_DRIVE | SUCCESS | Loaded 2 records. | KEYED_SIG:018fa99774946ee5
+2026-08-29 00:02:43 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\.GamingRoot | KEYED_SIG:0554a375ea3b787d
+2026-08-29 00:02:43 | [PARITY_VAULT] | REGISTER_KEYED | OK | D:\Audacity_Installer_via_MuseHub.exe | HMAC:bf1a6cb334190d06 | KEYED_SIG:87589fb6a64ad845
+2026-08-29 00:02:43 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\desktop.ini | KEYED_SIG:f5f68f5b3eb1dd52
+2026-08-29 00:02:43 | [PARITY_VAULT] | REGISTER_KEYED | OK | D:\imager_2.0.11.1.exe | HMAC:356d38ea7b8cc19d | KEYED_SIG:5bb6fd7bcb4e7e67
+2026-08-29 00:02:47 | [PARITY_VAULT] | LOAD_FROM_DRIVE | SUCCESS | Loaded 7 records. | KEYED_SIG:3537bc4d0a3a780c
+2026-08-29 00:02:47 | [PARITY_VAULT] | UPDATE_RECORD | OK | E:\2024_Predator_Default_3840x2400.jpg | KEYED_SIG:b7a2291283b1dfce
+2026-08-29 00:02:47 | [PARITY_VAULT] | UPDATE_RECORD | OK | E:\2024_Predator_option_01_3840x2400.jpg | KEYED_SIG:de054b84cb3f1602
+2026-08-29 00:02:47 | [PARITY_VAULT] | UPDATE_RECORD | OK | E:\2024_Predator_option_02_3840x2400.jpg | KEYED_SIG:13ff7b3849bc6693
+2026-08-29 00:02:52 | [FileEraser] | ShredAndCleanseMetadata | SUCCESS | E:\2024_Predator_Default_3840x2400.jpg | KEYED_SIG:226ee73e9f264a39
+2026-08-29 00:02:52 | [PARITY_VAULT] | STATE_CHANGE | SUCCESS | E:\2024_Predator_Default_3840x2400.jpg -> SECURELY_ERASED | KEYED_SIG:0451b496cb434c5c
+2026-08-29 00:02:52 | [PARITY_VAULT] | UPDATE_RECORD | OK | E:\2024_Predator_option_01_3840x2400.jpg | KEYED_SIG:4bce86a9ff8ed640
+2026-08-29 00:02:52 | [PARITY_VAULT] | UPDATE_RECORD | OK | E:\2024_Predator_option_02_3840x2400.jpg | KEYED_SIG:22d0139ae7b4887d
+2026-08-29 00:02:54 | [WRITE_BLOCKER] | INTEGRITY_CHECK | PASSED_PROTECTED | Target write attempts strictly denied: E: | KEYED_SIG:9dfdf1eb3a0a06a2
+2026-08-29 00:02:54 | [BITMAP_PARSER] | FETCH_BITMAP | SUCCESS | Retrieved allocation bitmap for 938712 clusters. | KEYED_SIG:2e4581e36794756e
+2026-08-29 00:02:54 | [FORENSIC_CARVER] | BITMAP_ACCELERATION | ACTIVE | Skipping allocated clusters via NTFS $Bitmap filter. | KEYED_SIG:3fff0697381b830b
+2026-08-29 16:16:43 | [SYSTEM_CORE] | INITIALIZE | OK | Coordinating forensic sanitization and recovery engines | KEYED_SIG:c03c77558d302632
+2026-08-29 16:16:43 | [PARITY_VAULT] | LOAD_FROM_DRIVE | SUCCESS | Loaded 14 records. | KEYED_SIG:c6c334ab66b7413e
+2026-08-29 16:16:43 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\!!g5ptB_qhlogs.txt | KEYED_SIG:e149a01846a0ae37
+2026-08-29 16:16:43 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\!!gB9TE_qhlogs.txt | KEYED_SIG:e042117be6353878
+2026-08-29 16:16:43 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\!qhlogs.doc | KEYED_SIG:130c3aee6e29ff4f
+2026-08-29 16:16:43 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\1GGXHR7_qhlogs.csv | KEYED_SIG:edfeb441d6e0cff9
+2026-08-29 16:16:43 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\1VGNblB_qhlogs.csv | KEYED_SIG:6c818dcb66f56cad
+2026-08-29 16:16:43 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\a7PcoKQ_qhlogs.doc | KEYED_SIG:17d073ea61f5e49b
+2026-08-29 16:16:43 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\alI1yPe_qhlogs.doc | KEYED_SIG:87d5d846631258ee
+2026-08-29 16:16:43 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\apurva - Shortcut.lnk | KEYED_SIG:f3bb88eea1aea011
+2026-08-29 16:16:44 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\apurva.pdf | KEYED_SIG:729d8651b28533fc
+2026-08-29 16:16:45 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\QHISE64.EXE | KEYED_SIG:64e66c9b062147ac
+2026-08-29 16:16:45 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\tQlrEI7_qhlogs.log | KEYED_SIG:ebc164abeaaa0147
+2026-08-29 16:16:45 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\txbtXti_qhlogs.log | KEYED_SIG:c8478df1ed701208
+2026-08-29 16:16:45 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\zbipjaF_qhlogs.xls | KEYED_SIG:487a5edf77901e3a
+2026-08-29 16:16:45 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\zSm3pBw_qhlogs.xls | KEYED_SIG:9c427f6d0ade5f62
+2026-08-29 16:50:24 | [SYSTEM_CORE] | SHUTDOWN | OK | Platform session completed cleanly | KEYED_SIG:701e718637a8832f
+2026-08-29 17:04:55 | [SYSTEM_CORE] | INITIALIZE | OK | Coordinating forensic sanitization and recovery engines | CHAIN:a653f3d094e2b57f
+2026-08-29 17:04:55 | [PARITY_VAULT] | LOAD_FROM_DRIVE | SUCCESS | Loaded 14 verified records. | CHAIN:ecd3a6d037f259fb
+2026-08-29 17:04:55 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\!!g5ptB_qhlogs.txt | CHAIN:8c5b29dbc042c2dc
+2026-08-29 17:04:55 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\!!gB9TE_qhlogs.txt | CHAIN:3d438b2ee34391bd
+2026-08-29 17:04:55 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\!qhlogs.doc | CHAIN:239885de62752408
+2026-08-29 17:04:55 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\1GGXHR7_qhlogs.csv | CHAIN:62bb7d06a271a11c
+2026-08-29 17:04:55 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\1VGNblB_qhlogs.csv | CHAIN:9280e97f320b555c
+2026-08-29 17:04:55 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\a7PcoKQ_qhlogs.doc | CHAIN:b2a1215d0929a419
+2026-08-29 17:04:55 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\alI1yPe_qhlogs.doc | CHAIN:3f44f2ed0b28b8d2
+2026-08-29 17:04:55 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\apurva - Shortcut.lnk | CHAIN:c9f00cae9d8661ae
+2026-08-29 17:04:56 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\apurva.pdf | CHAIN:e2c64378145e2406
+2026-08-29 17:04:58 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\QHISE64.EXE | CHAIN:ca697a5024e2500b
+2026-08-29 17:04:58 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\tQlrEI7_qhlogs.log | CHAIN:47023565b47020c5
+2026-08-29 17:04:58 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\txbtXti_qhlogs.log | CHAIN:e0ea89a6c983cc73
+2026-08-29 17:04:58 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\zbipjaF_qhlogs.xls | CHAIN:22afb59eefb55338
+2026-08-29 17:04:58 | [PARITY_VAULT] | UPDATE_RECORD | OK | D:\zSm3pBw_qhlogs.xls | CHAIN:a80112b3d33bb189
+
+================================================================================
+  END OF REPORT — ForensiX
+================================================================================
