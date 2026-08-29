@@ -1,13 +1,15 @@
-// FileCarverModule/FileCarver.hpp
 #pragma once
 
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 
+#include <windows.h>
+#include <winioctl.h>
 #include <cstdint>
 #include <string>
 #include <vector>
+#include <array>
 
 enum class CarveStrategy {
     CONTIGUOUS,
@@ -40,7 +42,7 @@ public:
 
 class FileClassifier {
 public:
-    static double calculateEntropy(const std::vector<uint8_t>& data);
+    static double calculateEntropy(const uint8_t* data, size_t size);
     static double scoreIntegrity(const FileSignature& sig, const std::vector<uint8_t>& buffer, bool footerFound, bool gapReconstructed);
     static bool validateInternalStructure(const std::string& ext, const std::vector<uint8_t>& data);
 };
@@ -60,4 +62,9 @@ public:
 
 private:
     std::vector<FileSignature> signatures;
+    std::array<std::vector<const FileSignature*>, 256> sigLookup;
+    void buildLookupTable();
+
+    static bool retrieveVolumeBitmap(HANDLE hVolume, std::vector<uint8_t>& outBitmap, uint64_t& outTotalClusters, uint32_t& outClusterSize);
+    static bool isClusterAllocated(const std::vector<uint8_t>& bitmap, uint64_t clusterIndex);
 };

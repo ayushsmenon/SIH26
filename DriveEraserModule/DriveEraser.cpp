@@ -1,4 +1,3 @@
-// DriveEraserModule/DriveEraser.cpp
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -23,14 +22,28 @@ bool DriveEraser::sanitize(const std::string& path, ProgressCallback onProgress)
         rawDevPath = "\\\\.\\" + rawDevPath;
     }
 
+    // Step 1: NVMe / ATA Primary Hardware Sanitization Path (NIST SP 800-88 Purge)
     if (rawDevPath.rfind("\\\\.\\PhysicalDrive", 0) == 0) {
         DriveGeometryInfo geo = HardwareSanitizationEngine::inspectDriveGeometry(rawDevPath);
         if (geo.hasHPA) {
             HardwareSanitizationEngine::removeHPALimits(rawDevPath, geo.nativeMaxSectors);
         }
-        HardwareSanitizationEngine::executeNVMeSanitize(rawDevPath, HardwareSanitizeMethod::NVME_CRYPTO_ERASE);
-        HardwareSanitizationEngine::executeTrimDeallocate(rawDevPath, totalBytes);
+
+        if (HardwareSanitizationEngine::executeNVMeSanitize(rawDevPath, HardwareSanitizeMethod::NVME_CRYPTO_ERASE)) {
+            HardwareSanitizationEngine::executeTrimDeallocate(rawDevPath, totalBytes);
+            AuditLogger::getInstance().log("DriveEraser", "NIST_SP_800_88_PURGE", "SUCCESS", "NVMe Controller Cryptographic Erase: " + path);
+            return true;
+        }
+
+        if (HardwareSanitizationEngine::executeATASecureErase(rawDevPath, true)) {
+            HardwareSanitizationEngine::executeTrimDeallocate(rawDevPath, totalBytes);
+            AuditLogger::getInstance().log("DriveEraser", "NIST_SP_800_88_PURGE", "SUCCESS", "ATA Enhanced Hardware Security Erase: " + path);
+            return true;
+        }
     }
+
+    // Step 2: Legacy Rotational Storage Fallback (NIST SP 800-88 Clear Software Overwrite)
+    AuditLogger::getInstance().log("DriveEraser", "LEGACY_FALLBACK", "INFO", "Executing software overwrite on legacy storage: " + path);
 
     HANDLE hDevice = CreateFileA(rawDevPath.c_str(), GENERIC_READ | GENERIC_WRITE,
                                  FILE_SHARE_READ | FILE_SHARE_WRITE,
@@ -45,16 +58,14 @@ bool DriveEraser::sanitize(const std::string& path, ProgressCallback onProgress)
     DeviceIoControl(hDevice, FSCTL_LOCK_VOLUME, NULL, 0, NULL, 0, &junk, NULL);
     DeviceIoControl(hDevice, FSCTL_DISMOUNT_VOLUME, NULL, 0, NULL, 0, &junk, NULL);
 
-    constexpr int totalPasses = 4;
-    bool p1 = SanitizationEngine::writePatternWin32(hDevice, totalBytes, 0x00, 1, totalPasses, "DoD Zero Overwrite (0x00)", onProgress);
-    bool p2 = p1 && SanitizationEngine::writePatternWin32(hDevice, totalBytes, 0xFF, 2, totalPasses, "DoD Complement Fill (0xFF)", onProgress);
-    bool p3 = p2 && SanitizationEngine::writeRandomWin32(hDevice, totalBytes, 3, totalPasses, "PRNG Entropy Overwrite", onProgress);
-    bool p4 = p3 && SanitizationEngine::writePatternWin32(hDevice, totalBytes, 0x00, 4, totalPasses, "NIST Final Zero Purge", onProgress);
+    constexpr int totalPasses = 2;
+    bool p1 = SanitizationEngine::writeRandomWin32(hDevice, totalBytes, 1, totalPasses, "PRNG Entropy Overwrite", onProgress);
+    bool p2 = p1 && SanitizationEngine::writePatternWin32(hDevice, totalBytes, 0x00, 2, totalPasses, "NIST Final Zero Purge", onProgress);
 
     DeviceIoControl(hDevice, FSCTL_UNLOCK_VOLUME, NULL, 0, NULL, 0, &junk, NULL);
     CloseHandle(hDevice);
 
-    if (!p4) {
+    if (!p2) {
         AuditLogger::getInstance().log("DriveEraser", "SanitizationPipeline", "FAILED", "Write pass error: " + path);
         return false;
     }

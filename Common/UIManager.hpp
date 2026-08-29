@@ -1,5 +1,10 @@
-// Common/UIManager.hpp
 #pragma once
+
+#include <string>
+#include <vector>
+#include <mutex>
+#include <filesystem>
+#include <chrono>
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -7,19 +12,14 @@
 
 #include <windows.h>
 #include <commctrl.h>
-#include <string>
-#include <vector>
+
+#include "UIMessages.hpp"
 #include "FileCarver.hpp"
-#include "JournalArtifactParser.hpp"
 #include "ForensicIntegrityEngine.hpp"
-#include "SlackSpaceScrubber.hpp"
-#include "TimestompDetector.hpp"
 
 enum class UIViewMode {
     FILE_EXPLORER,
-    CARVED_RECOVERY,
-    MFT_TIMELINE_VIEW,
-    TIMESTOMP_ANOMALY_VIEW
+    CARVED_RECOVERY
 };
 
 class UIManager {
@@ -29,19 +29,16 @@ public:
     static void refreshDriveList();
     static void populateDirectory(const std::string& folderPath);
     static void populateCarvedResults(const std::vector<CarvedFile>& artifacts);
-    static void populateMFTResults(const std::vector<MFTDeletedRecord>& mftRecords);
-    static void populateTimestompResults(const std::vector<TimestompAnomaly>& anomalies);
     static void navigateUp();
+    
+    // Core Module Actions
     static void executeBatchErase();
+    static void executeWipeEntireDrive();
     static void executeDeepCarveScan();
     static void executeRecoverSelected();
-    static void executeWipeEntireDrive();
-    static void executeMFTAndJournalAnalysis();
     static void executeIngestForensicImage();
-    static void executeSlackPurge();
-    static void executeTimestompScan();
-    static void executeAuditReport();
     static void verifyParityIntegrity();
+    static void executeAuditReport();
 
 private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);

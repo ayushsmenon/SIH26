@@ -1,14 +1,20 @@
-// Common/AuditLogger.cpp
-//$env:PATH += ";C:\msys64\ucrt64\bin" 
-#include "AuditLogger.hpp"
 #include <chrono>
 #include <filesystem>
 #include <iomanip>
 #include <sstream>
+#include <thread>
+#include <vector>
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 
 #if defined(_WIN32)
 #include <windows.h>
 #endif
+
+#include "AuditLogger.hpp"
+#include "UIMessages.hpp"
 
 AuditLogger& AuditLogger::getInstance() {
     static AuditLogger instance;
@@ -20,6 +26,7 @@ AuditLogger::AuditLogger() : secretKey(0xA5F3C291B874DE13ULL) {
 }
 
 AuditLogger::~AuditLogger() {
+    stopContinuousWatcher();
     if (logFile.is_open()) logFile.close();
 }
 
@@ -112,7 +119,7 @@ bool AuditLogger::verifyTamperResistance(const std::string& filePath, std::strin
                     return true;
                 } else {
                     outStatus = "FLAGGED_UNAUTHORIZED_DELETION";
-                    log("TAMPER_ALARM", "INTEGRITY_VIOLATION", "FAILED", filePath + " was removed without secure shredding!");
+                    log("TAMPER_ALARM", "INTEGRITY_VIOLATION", "CRITICAL", filePath + " was removed without sanctioned secure shredding!");
                     return false;
                 }
             }
@@ -123,7 +130,7 @@ bool AuditLogger::verifyTamperResistance(const std::string& filePath, std::strin
                 return true;
             } else {
                 outStatus = "FLAGGED_MODIFIED_DATA";
-                log("TAMPER_ALARM", "INTEGRITY_VIOLATION", "FAILED", filePath + " payload content has been altered!");
+                log("TAMPER_ALARM", "INTEGRITY_VIOLATION", "CRITICAL", filePath + " payload content has been altered!");
                 return false;
             }
         }
@@ -135,7 +142,12 @@ bool AuditLogger::verifyTamperResistance(const std::string& filePath, std::strin
 
 void AuditLogger::saveVaultToDisk(const std::string& rootDirectory) {
     std::lock_guard<std::recursive_mutex> lock(logMutex);
-    std::string vaultPath = rootDirectory + "\\.forensic_parity.vault";
+    std::string vaultPath = rootDirectory;
+    if (!vaultPath.empty() && vaultPath.back() != '\\' && vaultPath.back() != '/') {
+        vaultPath += "\\";
+    }
+    vaultPath += ".forensic_parity.vault";
+
     std::ofstream out(vaultPath, std::ios::binary | std::ios::trunc);
     if (!out.is_open()) return;
 
@@ -152,7 +164,12 @@ void AuditLogger::saveVaultToDisk(const std::string& rootDirectory) {
 
 void AuditLogger::loadVaultFromDisk(const std::string& rootDirectory) {
     std::lock_guard<std::recursive_mutex> lock(logMutex);
-    std::string vaultPath = rootDirectory + "\\.forensic_parity.vault";
+    std::string vaultPath = rootDirectory;
+    if (!vaultPath.empty() && vaultPath.back() != '\\' && vaultPath.back() != '/') {
+        vaultPath += "\\";
+    }
+    vaultPath += ".forensic_parity.vault";
+
     std::ifstream in(vaultPath, std::ios::binary);
     if (!in.is_open()) return;
 
@@ -171,6 +188,81 @@ void AuditLogger::loadVaultFromDisk(const std::string& rootDirectory) {
         if (!r.filePath.empty()) parityVault.push_back(r);
     }
     log("PARITY_VAULT", "LOAD_FROM_DRIVE", "SUCCESS", "Loaded " + std::to_string(parityVault.size()) + " records.");
+}
+
+void AuditLogger::startContinuousWatcher(const std::string& directoryToWatch, void* hwndNotify) {
+    stopContinuousWatcher();
+    isWatching = true;
+    watchedDirectory = directoryToWatch;
+
+    std::thread([this, directoryToWatch, hwndNotify]() {
+        HANDLE hDir = CreateFileA(
+            directoryToWatch.c_str(),
+            FILE_LIST_DIRECTORY,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            NULL,
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS,
+            NULL
+        );
+
+        if (hDir == INVALID_HANDLE_VALUE) {
+            isWatching = false;
+            return;
+        }
+
+        std::vector<uint8_t> buffer(64 * 1024);
+        DWORD bytesReturned = 0;
+
+        while (isWatching) {
+            if (ReadDirectoryChangesW(
+                    hDir, buffer.data(), static_cast<DWORD>(buffer.size()), TRUE,
+                    FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE,
+                    &bytesReturned, NULL, NULL) && bytesReturned > 0) {
+
+                DWORD offset = 0;
+                do {
+                    auto* fni = reinterpret_cast<FILE_NOTIFY_INFORMATION*>(&buffer[offset]);
+                    std::wstring wname(fni->FileName, fni->FileNameLength / sizeof(wchar_t));
+                    std::string fname(wname.begin(), wname.end());
+                    
+                    if (fname != ".forensic_parity.vault") {
+                        std::string fullPath = directoryToWatch + "\\" + fname;
+
+                        if (fni->Action == FILE_ACTION_REMOVED) {
+                            std::string statusResult;
+                            bool legitimate = verifyTamperResistance(fullPath, statusResult);
+                            if (!legitimate && statusResult == "FLAGGED_UNAUTHORIZED_DELETION") {
+                                auto* msgAlloc = new std::string("[CRITICAL TAMPER ALARM] Unauthorized file deletion: " + fullPath);
+                                if (hwndNotify) {
+                                    PostMessageA((HWND)hwndNotify, WM_APP_APPEND_LOG, (WPARAM)msgAlloc, 0);
+                                    PostMessageA((HWND)hwndNotify, WM_APP_VAULT_ALERT, 0, 0);
+                                }
+                            }
+                        } else if (fni->Action == FILE_ACTION_MODIFIED) {
+                            std::string statusResult;
+                            bool legitimate = verifyTamperResistance(fullPath, statusResult);
+                            if (!legitimate && statusResult == "FLAGGED_MODIFIED_DATA") {
+                                auto* msgAlloc = new std::string("[CRITICAL TAMPER ALARM] Unauthorized payload tampering: " + fullPath);
+                                if (hwndNotify) {
+                                    PostMessageA((HWND)hwndNotify, WM_APP_APPEND_LOG, (WPARAM)msgAlloc, 0);
+                                    PostMessageA((HWND)hwndNotify, WM_APP_VAULT_ALERT, 0, 0);
+                                }
+                            }
+                        }
+                    }
+
+                    if (fni->NextEntryOffset == 0) break;
+                    offset += fni->NextEntryOffset;
+                } while (offset < bytesReturned);
+            }
+        }
+        CloseHandle(hDir);
+    }).detach();
+}
+
+void AuditLogger::stopContinuousWatcher() {
+    isWatching = false;
 }
 
 void AuditLogger::log(const std::string& module, const std::string& action, const std::string& status, const std::string& details) {
@@ -197,5 +289,5 @@ void AuditLogger::generateReport(const std::string& outputPath) {
         dst << "[" << p.state << "] " << p.filePath << " (" << p.fileSize << " B) | HMAC: " << p.hmacSignature << " | " << p.timestamp << "\n";
     }
     dst << "\n--- AUDIT TRAIL RECORDS ---\n";
-    dst << src.rdbuf();
+    if (src.is_open()) dst << src.rdbuf();
 }

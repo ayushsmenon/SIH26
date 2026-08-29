@@ -1,4 +1,3 @@
-// Common/AuditLogger.hpp
 #pragma once
 
 #include <cstdint>
@@ -6,6 +5,7 @@
 #include <mutex>
 #include <string>
 #include <vector>
+#include <atomic>
 
 struct ParityRecord {
     std::string filePath;
@@ -31,6 +31,9 @@ public:
     void saveVaultToDisk(const std::string& rootDirectory);
     void loadVaultFromDisk(const std::string& rootDirectory);
 
+    void startContinuousWatcher(const std::string& directoryToWatch, void* hwndNotify);
+    void stopContinuousWatcher();
+
 private:
     AuditLogger();
     ~AuditLogger();
@@ -41,6 +44,9 @@ private:
     std::recursive_mutex logMutex;
     std::vector<ParityRecord> parityVault;
     uint64_t secretKey;
+
+    std::atomic<bool> isWatching{false};
+    std::string watchedDirectory;
 
     std::string computeChecksum(const std::string& input);
     std::string getTimestamp();

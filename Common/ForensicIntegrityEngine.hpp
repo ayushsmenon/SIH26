@@ -1,4 +1,3 @@
-// Common/ForensicIntegrityEngine.hpp
 #pragma once
 
 #ifndef NOMINMAX
@@ -27,6 +26,15 @@ public:
     static EvidenceHashManifest createEvidenceRecord(const std::string& artifactPath);
 
 private:
-    static std::string sha256Transform(const uint8_t* data, size_t len);
-    static std::string fnv1a64(const uint8_t* data, size_t len);
+    struct SHA256_CTX {
+        uint32_t state[8];
+        uint64_t count;
+        uint8_t buffer[64];
+    };
+
+    static void sha256Init(SHA256_CTX* ctx);
+    static void sha256Update(SHA256_CTX* ctx, const uint8_t* data, size_t len);
+    static void sha256Final(SHA256_CTX* ctx, uint8_t hash[32]);
+    static void sha256Transform(uint32_t state[8], const uint8_t data[64]);
+    static std::string fnv1a64(const uint8_t* data, size_t len, uint64_t initialHash = 14695981039346656037ULL);
 };

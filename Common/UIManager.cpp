@@ -1,41 +1,48 @@
-// Common/UIManager.cpp
+#include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <iomanip>
+#include <mutex>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
+
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 
+#include <windows.h>
+#include <commctrl.h>
+#include <commdlg.h>
+
 #include "UIManager.hpp"
+#include "UIMessages.hpp"
 #include "AuditLogger.hpp"
 #include "DriveEraser.hpp"
 #include "FileEraser.hpp"
 #include "FileCarver.hpp"
-#include "JournalArtifactParser.hpp"
 #include "ForensicIntegrityEngine.hpp"
-#include "SlackSpaceScrubber.hpp"
-#include "TimestompDetector.hpp"
-#include <filesystem>
-#include <sstream>
-#include <iomanip>
-#include <thread>
-#include <commdlg.h>
 
 #define IDC_DRIVE_COMBO         1001
 #define IDC_FILE_LISTVIEW       1002
 #define IDC_BTN_OPEN_DIR        1003
-#define IDC_BTN_SECURE_DEL      1004
-#define IDC_BTN_WIPE_DRIVE      1005
-#define IDC_BTN_CARVE_SCAN      1006
-#define IDC_BTN_MFT_JOURNAL     1007
-#define IDC_BTN_INGEST_IMG      1008
-#define IDC_BTN_SLACK_PURGE     1009
-#define IDC_BTN_TIMESTOMP_CHK   1010
-#define IDC_BTN_RECOVER_SEL     1011
-#define IDC_BTN_PARITY_CHK      1012
-#define IDC_BTN_REPORT          1013
-#define IDC_STATUS_LOG          1014
-#define IDC_PROGRESS_BAR        1015
-#define IDC_PATH_DISPLAY        1016
-#define IDC_BTN_NAV_UP          1017
+#define IDC_BTN_INGEST_IMG      1004
+#define IDC_PATH_DISPLAY        1005
+#define IDC_BTN_NAV_UP          1006
 
+// Core Operational Actions
+#define IDC_BTN_SECURE_DEL      1007
+#define IDC_BTN_WIPE_DRIVE      1008
+#define IDC_BTN_CARVE_SCAN      1009
+#define IDC_BTN_RECOVER_SEL     1010
+#define IDC_BTN_PARITY_CHK      1011
+#define IDC_BTN_REPORT          1012
+
+#define IDC_PROGRESS_BAR        1013
+#define IDC_STATUS_LOG          1014
+
+static HWND g_hMainWnd = NULL;
 static HWND g_hDriveCombo = NULL;
 static HWND g_hListView = NULL;
 static HWND g_hStatusLog = NULL;
@@ -49,9 +56,9 @@ static HBRUSH g_hLogBgBrush = NULL;
 static std::string g_currentDirectory = "";
 static std::string g_currentDriveRoot = "";
 static UIViewMode g_currentMode = UIViewMode::FILE_EXPLORER;
+
+static std::mutex g_dataMutex;
 static std::vector<CarvedFile> g_carvedCache;
-static std::vector<MFTDeletedRecord> g_mftCache;
-static std::vector<TimestompAnomaly> g_timestompCache;
 
 void appendLog(const std::string& text) {
     if (!g_hStatusLog) return;
@@ -68,27 +75,17 @@ void setupColumns(UIViewMode mode) {
     lvc.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
 
     if (mode == UIViewMode::FILE_EXPLORER) {
-        lvc.cx = 260; lvc.pszText = (char*)"Artifact / Directory Name"; ListView_InsertColumn(g_hListView, 0, &lvc);
-        lvc.cx = 70;  lvc.pszText = (char*)"Type"; ListView_InsertColumn(g_hListView, 1, &lvc);
-        lvc.cx = 100; lvc.pszText = (char*)"Size"; ListView_InsertColumn(g_hListView, 2, &lvc);
-        lvc.cx = 300; lvc.pszText = (char*)"Physical/Logical Path"; ListView_InsertColumn(g_hListView, 3, &lvc);
+        lvc.cx = 240; lvc.pszText = (char*)"Artifact / Directory Name"; ListView_InsertColumn(g_hListView, 0, &lvc);
+        lvc.cx = 75;  lvc.pszText = (char*)"Type";                      ListView_InsertColumn(g_hListView, 1, &lvc);
+        lvc.cx = 100; lvc.pszText = (char*)"Size";                      ListView_InsertColumn(g_hListView, 2, &lvc);
+        lvc.cx = 300; lvc.pszText = (char*)"Physical / Logical Path";   ListView_InsertColumn(g_hListView, 3, &lvc);
     } else if (mode == UIViewMode::CARVED_RECOVERY) {
-        lvc.cx = 210; lvc.pszText = (char*)"Recoverable Artifact"; ListView_InsertColumn(g_hListView, 0, &lvc);
-        lvc.cx = 60;  lvc.pszText = (char*)"Format"; ListView_InsertColumn(g_hListView, 1, &lvc);
-        lvc.cx = 110; lvc.pszText = (char*)"Sector Offset"; ListView_InsertColumn(g_hListView, 2, &lvc);
-        lvc.cx = 90;  lvc.pszText = (char*)"Size (Bytes)"; ListView_InsertColumn(g_hListView, 3, &lvc);
-        lvc.cx = 100; lvc.pszText = (char*)"Integrity"; ListView_InsertColumn(g_hListView, 4, &lvc);
-        lvc.cx = 160; lvc.pszText = (char*)"SHA-256 Checksum"; ListView_InsertColumn(g_hListView, 5, &lvc);
-    } else if (mode == UIViewMode::MFT_TIMELINE_VIEW) {
-        lvc.cx = 220; lvc.pszText = (char*)"Deleted Artifact ($MFT)"; ListView_InsertColumn(g_hListView, 0, &lvc);
-        lvc.cx = 80;  lvc.pszText = (char*)"Record #"; ListView_InsertColumn(g_hListView, 1, &lvc);
-        lvc.cx = 90;  lvc.pszText = (char*)"Size"; ListView_InsertColumn(g_hListView, 2, &lvc);
-        lvc.cx = 150; lvc.pszText = (char*)"Created Time"; ListView_InsertColumn(g_hListView, 3, &lvc);
-        lvc.cx = 150; lvc.pszText = (char*)"Modification Timeline"; ListView_InsertColumn(g_hListView, 4, &lvc);
-    } else if (mode == UIViewMode::TIMESTOMP_ANOMALY_VIEW) {
-        lvc.cx = 280; lvc.pszText = (char*)"Flagged Target Path"; ListView_InsertColumn(g_hListView, 0, &lvc);
-        lvc.cx = 250; lvc.pszText = (char*)"Anti-Forensic Anomaly"; ListView_InsertColumn(g_hListView, 1, &lvc);
-        lvc.cx = 200; lvc.pszText = (char*)"Standard Info Timestamp"; ListView_InsertColumn(g_hListView, 2, &lvc);
+        lvc.cx = 190; lvc.pszText = (char*)"Recoverable Artifact";      ListView_InsertColumn(g_hListView, 0, &lvc);
+        lvc.cx = 65;  lvc.pszText = (char*)"Format";                    ListView_InsertColumn(g_hListView, 1, &lvc);
+        lvc.cx = 110; lvc.pszText = (char*)"Sector Offset";             ListView_InsertColumn(g_hListView, 2, &lvc);
+        lvc.cx = 95;  lvc.pszText = (char*)"Size (Bytes)";              ListView_InsertColumn(g_hListView, 3, &lvc);
+        lvc.cx = 90;  lvc.pszText = (char*)"Confidence";                ListView_InsertColumn(g_hListView, 4, &lvc);
+        lvc.cx = 165; lvc.pszText = (char*)"SHA-256 Checksum";          ListView_InsertColumn(g_hListView, 5, &lvc);
     }
 }
 
@@ -97,7 +94,7 @@ void UIManager::populateDirectory(const std::string& folderPath) {
     setupColumns(UIViewMode::FILE_EXPLORER);
     SendMessage(g_hListView, LVM_DELETEALLITEMS, 0, 0);
     g_currentDirectory = folderPath;
-    SetWindowTextA(g_hPathDisplay, (" [FILE EXPLORER] Location: " + folderPath).c_str());
+    SetWindowTextA(g_hPathDisplay, (" [EXPLORER] Location: " + folderPath).c_str());
 
     std::error_code ec;
     int idx = 0;
@@ -150,7 +147,11 @@ void UIManager::populateCarvedResults(const std::vector<CarvedFile>& artifacts) 
     g_currentMode = UIViewMode::CARVED_RECOVERY;
     setupColumns(UIViewMode::CARVED_RECOVERY);
     SendMessage(g_hListView, LVM_DELETEALLITEMS, 0, 0);
-    g_carvedCache = artifacts;
+
+    {
+        std::lock_guard<std::mutex> lock(g_dataMutex);
+        g_carvedCache = artifacts;
+    }
 
     SetWindowTextA(g_hPathDisplay, (" [RAW CARVER] Discovered Artifacts: " + std::to_string(artifacts.size())).c_str());
 
@@ -183,54 +184,6 @@ void UIManager::populateCarvedResults(const std::vector<CarvedFile>& artifacts) 
         ListView_SetItemText(g_hListView, i, 5, const_cast<char*>(shortSha.c_str()));
 
         ListView_SetCheckState(g_hListView, i, TRUE);
-    }
-}
-
-void UIManager::populateMFTResults(const std::vector<MFTDeletedRecord>& mftRecords) {
-    g_currentMode = UIViewMode::MFT_TIMELINE_VIEW;
-    setupColumns(UIViewMode::MFT_TIMELINE_VIEW);
-    SendMessage(g_hListView, LVM_DELETEALLITEMS, 0, 0);
-    g_mftCache = mftRecords;
-
-    SetWindowTextA(g_hPathDisplay, (" [MFT & JOURNAL TIMELINE] Deleted Records Found: " + std::to_string(mftRecords.size())).c_str());
-
-    for (size_t i = 0; i < mftRecords.size(); ++i) {
-        const auto& r = mftRecords[i];
-        LVITEMA lvi = {0};
-        lvi.mask = LVIF_TEXT;
-        lvi.iItem = static_cast<int>(i);
-        lvi.pszText = const_cast<char*>(r.filename.c_str());
-        ListView_InsertItem(g_hListView, &lvi);
-
-        std::string recNumStr = std::to_string(r.recordNumber);
-        ListView_SetItemText(g_hListView, i, 1, const_cast<char*>(recNumStr.c_str()));
-
-        std::string szStr = std::to_string(r.fileSize) + " B";
-        ListView_SetItemText(g_hListView, i, 2, const_cast<char*>(szStr.c_str()));
-
-        ListView_SetItemText(g_hListView, i, 3, const_cast<char*>(r.createdTime.c_str()));
-        ListView_SetItemText(g_hListView, i, 4, const_cast<char*>(r.modifiedTime.c_str()));
-    }
-}
-
-void UIManager::populateTimestompResults(const std::vector<TimestompAnomaly>& anomalies) {
-    g_currentMode = UIViewMode::TIMESTOMP_ANOMALY_VIEW;
-    setupColumns(UIViewMode::TIMESTOMP_ANOMALY_VIEW);
-    SendMessage(g_hListView, LVM_DELETEALLITEMS, 0, 0);
-    g_timestompCache = anomalies;
-
-    SetWindowTextA(g_hPathDisplay, (" [ANTI-FORENSIC SCAN] Timestomp Anomalies Flagged: " + std::to_string(anomalies.size())).c_str());
-
-    for (size_t i = 0; i < anomalies.size(); ++i) {
-        const auto& a = anomalies[i];
-        LVITEMA lvi = {0};
-        lvi.mask = LVIF_TEXT;
-        lvi.iItem = static_cast<int>(i);
-        lvi.pszText = const_cast<char*>(a.filePath.c_str());
-        ListView_InsertItem(g_hListView, &lvi);
-
-        ListView_SetItemText(g_hListView, i, 1, const_cast<char*>(a.detectionReason.c_str()));
-        ListView_SetItemText(g_hListView, i, 2, const_cast<char*>(a.siModifiedTime.c_str()));
     }
 }
 
@@ -269,47 +222,172 @@ void UIManager::refreshDriveList() {
     }
 }
 
-void UIManager::executeSlackPurge() {
-    if (g_currentDirectory.empty()) {
-        MessageBoxA(NULL, "Select an active directory to purge cluster slack space.", "Notice", MB_ICONINFORMATION);
+void UIManager::executeBatchErase() {
+    if (g_currentMode != UIViewMode::FILE_EXPLORER) {
+        MessageBoxA(NULL, "Switch back to Explorer view to select active files for destruction.", "Notice", MB_ICONINFORMATION);
         return;
     }
 
-    if (MessageBoxA(NULL, ("Zero out cluster & RAM slack space for all active files in:\n" + g_currentDirectory + "\n(Active file payloads will remain untouched)").c_str(),
-                    "Slack Purge Confirmation", MB_YESNO | MB_ICONINFORMATION) != IDYES) return;
+    int total = ListView_GetItemCount(g_hListView);
+    std::vector<std::string> selectedPaths;
 
-    appendLog("[SLACK PURGER] Scrubbing slack bytes across directory: " + g_currentDirectory);
-    auto results = SlackSpaceScrubber::scrubDirectorySlack(g_currentDirectory);
-
-    uint64_t totalSlackCleaned = 0;
-    int filesProcessed = 0;
-    for (const auto& r : results) {
-        if (r.success) {
-            totalSlackCleaned += r.clusterSlackBytes;
-            filesProcessed++;
+    for (int i = 0; i < total; ++i) {
+        if (ListView_GetCheckState(g_hListView, i)) {
+            char buf[512] = {0};
+            ListView_GetItemText(g_hListView, i, 3, buf, sizeof(buf));
+            std::string path(buf);
+            if (!path.empty() && path.find("[Back") == std::string::npos) {
+                selectedPaths.emplace_back(path);
+            }
         }
     }
 
-    appendLog("[SLACK PURGER] Completed: " + std::to_string(filesProcessed) + " files cleansed. Zeroed " + std::to_string(totalSlackCleaned) + " slack bytes.");
-    char msg[256];
-    snprintf(msg, sizeof(msg), "Successfully scrubbed slack space!\nFiles: %d\nSlack Purged: %llu Bytes", filesProcessed, totalSlackCleaned);
-    MessageBoxA(NULL, msg, "Slack Scrubbed", MB_ICONINFORMATION);
-}
-
-void UIManager::executeTimestompScan() {
-    if (g_currentDirectory.empty()) {
-        MessageBoxA(NULL, "Select an active directory to analyze for anti-forensic timestomping.", "Notice", MB_ICONINFORMATION);
+    if (selectedPaths.empty()) {
+        MessageBoxA(NULL, "No targets selected for secure shredding.", "Notice", MB_ICONINFORMATION);
         return;
     }
 
-    appendLog("[TIMESTOMP DETECTOR] Scanning files in " + g_currentDirectory + " for nanosecond zeroes & backwards time shifts...");
-    SendMessage(g_hProgressBar, PBM_SETPOS, 40, 0);
+    if (MessageBoxA(NULL, "Permanently destroy selected files, scrub metadata, and update parity vault?", "Confirmation", MB_YESNO | MB_ICONWARNING) != IDYES) return;
 
-    auto anomalies = TimestompDetector::scanDirectory(g_currentDirectory);
-    SendMessage(g_hProgressBar, PBM_SETPOS, 100, 0);
+    HWND hwnd = g_hMainWnd;
+    std::string root = g_currentDriveRoot;
 
-    appendLog("[TIMESTOMP DETECTOR] Scan complete. Found " + std::to_string(anomalies.size()) + " files exhibiting timestamp tampering anomalies.");
-    populateTimestompResults(anomalies);
+    std::thread([selectedPaths, hwnd, root]() {
+        FileEraser eraser;
+        int successCount = 0;
+
+        for (size_t i = 0; i < selectedPaths.size(); ++i) {
+            const auto& path = selectedPaths[i];
+            auto* msg = new std::string("[SHRED] Sanitizing payload & scrubbing metadata: " + path);
+            PostMessageA(hwnd, WM_APP_APPEND_LOG, (WPARAM)msg, 0);
+
+            std::error_code ec;
+            bool ok = std::filesystem::is_directory(path, ec) ? eraser.eraseDirectory(path, 3) : eraser.eraseFile(path, 3);
+            if (ok) {
+                AuditLogger::getInstance().markRecordAsErased(path);
+                successCount++;
+            }
+
+            int pct = static_cast<int>(((i + 1) * 100) / selectedPaths.size());
+            PostMessageA(hwnd, WM_APP_PROGRESS_SET, pct, 0);
+        }
+
+        if (!root.empty()) {
+            AuditLogger::getInstance().saveVaultToDisk(root);
+        }
+
+        auto* finMsg = new std::string("[SHRED COMPLETED] Sanctioned purge completed for " + std::to_string(successCount) + " items.");
+        PostMessageA(hwnd, WM_APP_APPEND_LOG, (WPARAM)finMsg, 0);
+        PostMessageA(hwnd, WM_APP_ERASE_COMPLETE, (WPARAM)successCount, 0);
+    }).detach();
+}
+
+void UIManager::executeWipeEntireDrive() {
+    int sel = SendMessage(g_hDriveCombo, CB_GETCURSEL, 0, 0);
+    if (sel == CB_ERR) return;
+
+    char buf[256] = {0};
+    SendMessageA(g_hDriveCombo, CB_GETLBTEXT, sel, (LPARAM)buf);
+    std::string targetDrive = std::string(buf).substr(0, std::string(buf).find(' '));
+
+    char confirmMsg[512];
+    snprintf(confirmMsg, sizeof(confirmMsg),
+             "CRITICAL WARNING:\nWipe entire physical drive [%s]?\n\nAll existing data, partition tables, and unallocated structures will be permanently purged under NIST SP 800-88 guidelines.", targetDrive.c_str());
+
+    if (MessageBoxA(NULL, confirmMsg, "Confirm Complete Media Wipe", MB_YESNO | MB_ICONWARNING) != IDYES) return;
+
+    appendLog("[MEDIA WIPE] Commencing NIST SP 800-88 sanitization pipeline on: " + targetDrive);
+    HWND hwnd = g_hMainWnd;
+
+    std::thread([targetDrive, hwnd]() {
+        DriveEraser eraser;
+        bool ok = eraser.sanitize(targetDrive, [hwnd](uint64_t written, uint64_t total, int pass, int totalPasses, const std::string& passName) {
+            int pct = (total > 0) ? static_cast<int>((written * 100) / total) : 0;
+            PostMessageA(hwnd, WM_APP_PROGRESS_SET, pct, 0);
+        });
+
+        auto* msg = new std::string(ok ? ("[MEDIA WIPE] " + targetDrive + " successfully purged and verified.")
+                                       : ("[MEDIA WIPE] FAILED on " + targetDrive));
+        PostMessageA(hwnd, WM_APP_APPEND_LOG, (WPARAM)msg, 0);
+        PostMessageA(hwnd, WM_APP_PROGRESS_SET, 100, 0);
+    }).detach();
+}
+
+void UIManager::executeDeepCarveScan() {
+    int sel = SendMessage(g_hDriveCombo, CB_GETCURSEL, 0, 0);
+    if (sel == CB_ERR) return;
+
+    char buf[256] = {0};
+    SendMessageA(g_hDriveCombo, CB_GETLBTEXT, sel, (LPARAM)buf);
+    std::string targetDrive = std::string(buf).substr(0, std::string(buf).find(' '));
+
+    appendLog("[WRITE-BLOCK ASSERT] Verifying read-only write protection on: " + targetDrive);
+    ForensicIntegrityEngine::assertWriteBlockProtection(targetDrive);
+
+    appendLog("[DEEP CARVE] Scanning raw unallocated sectors asynchronously on: " + targetDrive);
+    HWND hwnd = g_hMainWnd;
+
+    std::thread([targetDrive, hwnd]() {
+        PostMessageA(hwnd, WM_APP_PROGRESS_SET, 20, 0);
+        FileCarver carver;
+        auto results = carver.scanAndCarve(targetDrive);
+        PostMessageA(hwnd, WM_APP_PROGRESS_SET, 100, 0);
+
+        auto* heapRes = new std::vector<CarvedFile>(std::move(results));
+        PostMessageA(hwnd, WM_APP_CARVE_COMPLETE, (WPARAM)heapRes, 0);
+    }).detach();
+}
+
+void UIManager::executeRecoverSelected() {
+    if (g_currentMode != UIViewMode::CARVED_RECOVERY) {
+        MessageBoxA(NULL, "Please run 'Deep Carve' first to locate recoverable files.", "Notice", MB_ICONINFORMATION);
+        return;
+    }
+
+    std::vector<CarvedFile> toRecover;
+    {
+        std::lock_guard<std::mutex> lock(g_dataMutex);
+        if (g_carvedCache.empty()) {
+            MessageBoxA(NULL, "No carved artifacts available to recover.", "Notice", MB_ICONINFORMATION);
+            return;
+        }
+
+        int total = ListView_GetItemCount(g_hListView);
+        for (int i = 0; i < total; ++i) {
+            if (ListView_GetCheckState(g_hListView, i) && i < static_cast<int>(g_carvedCache.size())) {
+                toRecover.push_back(g_carvedCache[i]);
+            }
+        }
+    }
+
+    if (toRecover.empty()) {
+        MessageBoxA(NULL, "No artifacts checked for recovery.", "Notice", MB_ICONINFORMATION);
+        return;
+    }
+
+    appendLog("[RECOVERY] Restoring " + std::to_string(toRecover.size()) + " artifact(s) with dual cryptographic manifests...");
+    HWND hwnd = g_hMainWnd;
+
+    std::thread([toRecover, hwnd]() {
+        std::string recoveryDir = "Recovered_Digital_Evidence";
+        FileCarver carver;
+        int restored = carver.saveArtifacts(toRecover, recoveryDir);
+
+        for (size_t i = 0; i < toRecover.size(); ++i) {
+            const auto& a = toRecover[i];
+            std::string restoredPath = recoveryDir + "/" + a.filename;
+            auto manifest = ForensicIntegrityEngine::createEvidenceRecord(restoredPath);
+            auto* msg = new std::string("  [CHAIN-OF-CUSTODY] " + manifest.artifactName + " -> SHA256: " + manifest.sha256Hex);
+            PostMessageA(hwnd, WM_APP_APPEND_LOG, (WPARAM)msg, 0);
+
+            int pct = static_cast<int>(((i + 1) * 100) / toRecover.size());
+            PostMessageA(hwnd, WM_APP_PROGRESS_SET, pct, 0);
+        }
+
+        auto* finMsg = new std::string("[RECOVERY DONE] Saved " + std::to_string(restored) + " files to: ./" + recoveryDir);
+        PostMessageA(hwnd, WM_APP_APPEND_LOG, (WPARAM)finMsg, 0);
+        PostMessageA(hwnd, WM_APP_RECOVERY_DONE, (WPARAM)restored, 0);
+    }).detach();
 }
 
 void UIManager::executeIngestForensicImage() {
@@ -319,7 +397,7 @@ void UIManager::executeIngestForensicImage() {
     ofn.hwndOwner = NULL;
     ofn.lpstrFile = szFile;
     ofn.nMaxFile = sizeof(szFile);
-    ofn.lpstrFilter = "Forensic Disk Images (*.raw;*.dd;*.img;*.e01)\0*.raw;*.dd;*.img;*.e01\0All Files (*.*)\0*.*\0";
+    ofn.lpstrFilter = "Forensic Raw Bitstream (*.raw;*.dd;*.img)\0*.raw;*.dd;*.img\0All Files (*.*)\0*.*\0";
     ofn.nFilterIndex = 1;
     ofn.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
 
@@ -330,13 +408,79 @@ void UIManager::executeIngestForensicImage() {
         int count = SendMessage(g_hDriveCombo, CB_GETCOUNT, 0, 0);
         SendMessage(g_hDriveCombo, CB_SETCURSEL, count - 1, 0);
 
-        std::string sha256Hex, fnvHash;
-        ForensicIntegrityEngine::calculateDualHash(imagePath, sha256Hex, fnvHash);
+        appendLog("[IMAGE INGESTED] Bitstream locked under write-block protection: " + imagePath);
+        HWND hwnd = g_hMainWnd;
 
-        appendLog("[IMAGE INGESTED] Bitstream image locked in read-only write-block mode: " + imagePath);
-        appendLog("  -> Image SHA-256: " + sha256Hex);
-        appendLog("  -> Image Secondary Checksum: " + fnvHash);
+        std::thread([imagePath, hwnd]() {
+            std::string sha256Hex, fnvHash;
+            ForensicIntegrityEngine::calculateDualHash(imagePath, sha256Hex, fnvHash);
+            auto* msg1 = new std::string("  -> Evidence Digest (SHA-256): " + sha256Hex);
+            auto* msg2 = new std::string("  -> Triage Fingerprint (FNV-1a64): " + fnvHash);
+            PostMessageA(hwnd, WM_APP_APPEND_LOG, (WPARAM)msg1, 0);
+            PostMessageA(hwnd, WM_APP_APPEND_LOG, (WPARAM)msg2, 0);
+        }).detach();
     }
+}
+
+void UIManager::verifyParityIntegrity() {
+    appendLog("[PARITY AUDIT] Running Key-Tied HMAC integrity audit against disk vault...");
+    if (!g_currentDriveRoot.empty()) {
+        AuditLogger::getInstance().loadVaultFromDisk(g_currentDriveRoot);
+    }
+
+    int total = ListView_GetItemCount(g_hListView);
+    std::vector<std::string> pathsToVerify;
+    for (int i = 0; i < total; ++i) {
+        char pathBuf[512] = {0};
+        ListView_GetItemText(g_hListView, i, 3, pathBuf, sizeof(pathBuf));
+        std::string p(pathBuf);
+        if (!p.empty() && p.find("[Back") == std::string::npos) {
+            pathsToVerify.push_back(p);
+        }
+    }
+
+    if (pathsToVerify.empty()) {
+        appendLog("[PARITY AUDIT] No files in current view to verify.");
+        return;
+    }
+
+    HWND hwnd = g_hMainWnd;
+    std::thread([pathsToVerify, hwnd]() {
+        for (size_t i = 0; i < pathsToVerify.size(); ++i) {
+            const auto& p = pathsToVerify[i];
+            std::string statusResult;
+            AuditLogger::getInstance().verifyTamperResistance(p, statusResult);
+            
+            std::string logLine;
+            if (statusResult == "INTEGRITY_INTACT") {
+                logLine = " [VALID INTACT] " + p;
+            } else if (statusResult == "LEGITIMATE_SECURE_ERASE") {
+                logLine = " [SANCTIONED SHRED] " + p + " (Verified Permanently Destroyed)";
+            } else {
+                logLine = " [CRITICAL ALERT: " + statusResult + "] " + p;
+            }
+
+            auto* msg = new std::string(logLine);
+            PostMessageA(hwnd, WM_APP_APPEND_LOG, (WPARAM)msg, 0);
+
+            int pct = static_cast<int>(((i + 1) * 100) / pathsToVerify.size());
+            PostMessageA(hwnd, WM_APP_PROGRESS_SET, pct, 0);
+        }
+        PostMessageA(hwnd, WM_APP_PARITY_COMPLETE, 0, 0);
+    }).detach();
+}
+
+void UIManager::executeAuditReport() {
+    std::string reportPath = "tamper_resistant_audit.txt";
+    HWND hwnd = g_hMainWnd;
+
+    std::thread([reportPath, hwnd]() {
+        AuditLogger::getInstance().generateReport(reportPath);
+        auto* msg = new std::string("[AUDIT REPORT] Exported cryptographically signed report to: " + reportPath);
+        PostMessageA(hwnd, WM_APP_APPEND_LOG, (WPARAM)msg, 0);
+    }).detach();
+
+    MessageBoxA(NULL, ("Forensic Audit Report generated:\n" + reportPath).c_str(), "Report Exported", MB_ICONINFORMATION);
 }
 
 void UIManager::applyThemeFonts(HWND hwnd) {
@@ -360,253 +504,94 @@ void UIManager::applyThemeFonts(HWND hwnd) {
 }
 
 void UIManager::createControls(HWND hwnd) {
-    CreateWindowA("STATIC", "Target Media:", WS_VISIBLE | WS_CHILD, 15, 14, 100, 20, hwnd, NULL, NULL, NULL);
-    g_hDriveCombo = CreateWindowA("COMBOBOX", "", WS_VISIBLE | WS_CHILD | CBS_DROPDOWNLIST | WS_VSCROLL, 115, 10, 500, 200, hwnd, (HMENU)IDC_DRIVE_COMBO, NULL, NULL);
-    CreateWindowA("BUTTON", "Browse Drive", WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON, 625, 9, 105, 26, hwnd, (HMENU)IDC_BTN_OPEN_DIR, NULL, NULL);
+    // Media & Location Bar
+    CreateWindowA("STATIC", "Target Storage:", WS_VISIBLE | WS_CHILD, 15, 14, 95, 20, hwnd, NULL, NULL, NULL);
+    g_hDriveCombo = CreateWindowA("COMBOBOX", "", WS_VISIBLE | WS_CHILD | CBS_DROPDOWNLIST | WS_VSCROLL, 115, 10, 395, 200, hwnd, (HMENU)IDC_DRIVE_COMBO, NULL, NULL);
+    CreateWindowA("BUTTON", "Browse Drive", WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON, 515, 9, 100, 26, hwnd, (HMENU)IDC_BTN_OPEN_DIR, NULL, NULL);
+    CreateWindowA("BUTTON", "Ingest Image", WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON, 620, 9, 110, 26, hwnd, (HMENU)IDC_BTN_INGEST_IMG, NULL, NULL);
 
     g_hPathDisplay = CreateWindowA("STATIC", " [EXPLORER] Ready", WS_VISIBLE | WS_CHILD | WS_BORDER, 15, 42, 635, 24, hwnd, (HMENU)IDC_PATH_DISPLAY, NULL, NULL);
     CreateWindowA("BUTTON", "Up ..", WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON, 655, 41, 75, 25, hwnd, (HMENU)IDC_BTN_NAV_UP, NULL, NULL);
 
+    // Primary Evidence & File Table
     g_hListView = CreateWindowExA(0, WC_LISTVIEWA, "", WS_VISIBLE | WS_CHILD | WS_BORDER | LVS_REPORT,
-                                  15, 72, 715, 230, hwnd, (HMENU)IDC_FILE_LISTVIEW, NULL, NULL);
+                                  15, 72, 715, 250, hwnd, (HMENU)IDC_FILE_LISTVIEW, NULL, NULL);
     ListView_SetExtendedListViewStyle(g_hListView, LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES);
 
-    // Row 1 Operation Buttons
-    CreateWindowA("BUTTON", "Erase Selected", WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON, 15, 308, 105, 28, hwnd, (HMENU)IDC_BTN_SECURE_DEL, NULL, NULL);
-    CreateWindowA("BUTTON", "Wipe Drive", WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON, 125, 308, 90, 28, hwnd, (HMENU)IDC_BTN_WIPE_DRIVE, NULL, NULL);
-    CreateWindowA("BUTTON", "Deep Carve", WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON, 220, 308, 90, 28, hwnd, (HMENU)IDC_BTN_CARVE_SCAN, NULL, NULL);
-    CreateWindowA("BUTTON", "MFT / Journal", WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON, 315, 308, 100, 28, hwnd, (HMENU)IDC_BTN_MFT_JOURNAL, NULL, NULL);
-    CreateWindowA("BUTTON", "Ingest Image", WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON, 420, 308, 95, 28, hwnd, (HMENU)IDC_BTN_INGEST_IMG, NULL, NULL);
-    CreateWindowA("BUTTON", "Recover Data", WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON, 520, 308, 95, 28, hwnd, (HMENU)IDC_BTN_RECOVER_SEL, NULL, NULL);
-    CreateWindowA("BUTTON", "Verify Parity", WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON, 620, 308, 110, 28, hwnd, (HMENU)IDC_BTN_PARITY_CHK, NULL, NULL);
+    // Streamlined 6 Core Action Buttons
+    CreateWindowA("BUTTON", "Shred Selected", WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON, 15, 330, 110, 30, hwnd, (HMENU)IDC_BTN_SECURE_DEL, NULL, NULL);
+    CreateWindowA("BUTTON", "Wipe Media (NIST)", WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON, 130, 330, 130, 30, hwnd, (HMENU)IDC_BTN_WIPE_DRIVE, NULL, NULL);
+    CreateWindowA("BUTTON", "Deep Carve", WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON, 265, 330, 100, 30, hwnd, (HMENU)IDC_BTN_CARVE_SCAN, NULL, NULL);
+    CreateWindowA("BUTTON", "Recover Checked", WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON, 370, 330, 120, 30, hwnd, (HMENU)IDC_BTN_RECOVER_SEL, NULL, NULL);
+    CreateWindowA("BUTTON", "Verify Parity Vault", WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON, 495, 330, 125, 30, hwnd, (HMENU)IDC_BTN_PARITY_CHK, NULL, NULL);
+    CreateWindowA("BUTTON", "Export Report", WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON, 625, 330, 105, 30, hwnd, (HMENU)IDC_BTN_REPORT, NULL, NULL);
 
-    // Row 2 Forensic Defense & Audit Buttons
-    CreateWindowA("BUTTON", "Purge Cluster Slack", WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON, 15, 340, 150, 28, hwnd, (HMENU)IDC_BTN_SLACK_PURGE, NULL, NULL);
-    CreateWindowA("BUTTON", "Detect Timestomp Anomaly", WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON, 170, 340, 180, 28, hwnd, (HMENU)IDC_BTN_TIMESTOMP_CHK, NULL, NULL);
-    CreateWindowA("BUTTON", "Generate Signed Forensic Audit Report", WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON, 355, 340, 375, 28, hwnd, (HMENU)IDC_BTN_REPORT, NULL, NULL);
-
-    g_hProgressBar = CreateWindowExA(0, PROGRESS_CLASSA, "", WS_VISIBLE | WS_CHILD, 15, 374, 715, 12, hwnd, (HMENU)IDC_PROGRESS_BAR, NULL, NULL);
+    // Status & Output
+    g_hProgressBar = CreateWindowExA(0, PROGRESS_CLASSA, "", WS_VISIBLE | WS_CHILD, 15, 368, 715, 12, hwnd, (HMENU)IDC_PROGRESS_BAR, NULL, NULL);
     SendMessage(g_hProgressBar, PBM_SETRANGE, 0, MAKELPARAM(0, 100));
 
     g_hStatusLog = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_VISIBLE | WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY,
-                                   15, 392, 715, 140, hwnd, (HMENU)IDC_STATUS_LOG, NULL, NULL);
+                                   15, 386, 715, 146, hwnd, (HMENU)IDC_STATUS_LOG, NULL, NULL);
 
     applyThemeFonts(hwnd);
     refreshDriveList();
-    appendLog("[INITIALIZED] Comprehensive Forensic Sanitization & Anti-Forensic Defense Framework Ready.");
-}
-
-void UIManager::executeMFTAndJournalAnalysis() {
-    int sel = SendMessage(g_hDriveCombo, CB_GETCURSEL, 0, 0);
-    if (sel == CB_ERR) return;
-
-    char buf[256] = {0};
-    SendMessageA(g_hDriveCombo, CB_GETLBTEXT, sel, (LPARAM)buf);
-    std::string str(buf);
-    std::string targetDrive = str.substr(0, str.find(' '));
-
-    appendLog("[MFT & JOURNAL] Parsing raw MFT record entries on " + targetDrive + "...");
-    SendMessage(g_hProgressBar, PBM_SETPOS, 25, 0);
-
-    auto mftEntries = JournalArtifactParser::parseMFTDeletedRecords(targetDrive, 5000);
-    SendMessage(g_hProgressBar, PBM_SETPOS, 60, 0);
-
-    auto usnEvents = JournalArtifactParser::parseUSNJournalEvents(targetDrive, 50);
-    SendMessage(g_hProgressBar, PBM_SETPOS, 85, 0);
-
-    auto shadows = JournalArtifactParser::enumerateShadowCopies(targetDrive);
-    SendMessage(g_hProgressBar, PBM_SETPOS, 100, 0);
-
-    appendLog("[MFT] Found " + std::to_string(mftEntries.size()) + " deleted file records in MFT.");
-    appendLog("[USN JOURNAL] Extracted " + std::to_string(usnEvents.size()) + " file deletion/modification events.");
-    appendLog("[VSS] Detected " + std::to_string(shadows.size()) + " active Volume Shadow Copies.");
-
-    populateMFTResults(mftEntries);
-}
-
-void UIManager::executeWipeEntireDrive() {
-    int sel = SendMessage(g_hDriveCombo, CB_GETCURSEL, 0, 0);
-    if (sel == CB_ERR) return;
-
-    char buf[256] = {0};
-    SendMessageA(g_hDriveCombo, CB_GETLBTEXT, sel, (LPARAM)buf);
-    std::string str(buf);
-    std::string targetDrive = str.substr(0, str.find(' '));
-
-    char confirmMsg[512];
-    snprintf(confirmMsg, sizeof(confirmMsg),
-             "CRITICAL: Wipe entire drive [%s]? All files, MFT records, and journals will be permanently destroyed.", targetDrive.c_str());
-
-    if (MessageBoxA(NULL, confirmMsg, "Confirm Disk Wipe", MB_YESNO | MB_ICONWARNING) != IDYES) return;
-
-    appendLog("[DRIVE WIPE] Commencing 4-Pass DoD/NIST sanitization on: " + targetDrive);
-    std::thread([targetDrive]() {
-        DriveEraser eraser;
-        bool ok = eraser.sanitize(targetDrive, [](uint64_t written, uint64_t total, int pass, int totalPasses, const std::string& passName) {
-            int pct = (total > 0) ? static_cast<int>((written * 100) / total) : 0;
-            SendMessage(g_hProgressBar, PBM_SETPOS, pct, 0);
-        });
-
-        if (ok) {
-            appendLog("[DRIVE WIPE] Target " + targetDrive + " successfully purged and verified.");
-            MessageBoxA(NULL, "Disk sanitization completed successfully.", "Success", MB_ICONINFORMATION);
-        } else {
-            appendLog("[DRIVE WIPE] FAILED on target " + targetDrive);
-            MessageBoxA(NULL, "Drive sanitization encountered errors.", "Error", MB_ICONERROR);
-        }
-    }).detach();
-}
-
-void UIManager::executeBatchErase() {
-    if (g_currentMode != UIViewMode::FILE_EXPLORER) {
-        MessageBoxA(NULL, "Switch back to Explorer view to select and delete active files.", "Info", MB_ICONINFORMATION);
-        return;
-    }
-
-    int total = ListView_GetItemCount(g_hListView);
-    std::vector<std::string> selectedPaths;
-
-    for (int i = 0; i < total; ++i) {
-        if (ListView_GetCheckState(g_hListView, i)) {
-            char buf[512] = {0};
-            ListView_GetItemText(g_hListView, i, 3, buf, sizeof(buf));
-            std::string path(buf);
-            if (!path.empty() && path.find("[Back") == std::string::npos) {
-                selectedPaths.emplace_back(path);
-            }
-        }
-    }
-
-    if (selectedPaths.empty()) {
-        MessageBoxA(NULL, "No targets selected for secure shredding.", "Notice", MB_ICONINFORMATION);
-        return;
-    }
-
-    if (MessageBoxA(NULL, "Permanently destroy selected files and scrub metadata?", "Confirmation", MB_YESNO | MB_ICONWARNING) != IDYES) return;
-
-    FileEraser eraser;
-    int successCount = 0;
-    for (size_t i = 0; i < selectedPaths.size(); ++i) {
-        const auto& path = selectedPaths[i];
-        appendLog("[PURGE] Shredding payload & cleansing headers: " + path);
-
-        std::error_code ec;
-        bool ok = std::filesystem::is_directory(path, ec) ? eraser.eraseDirectory(path, 3) : eraser.eraseFile(path, 3);
-        if (ok) {
-            AuditLogger::getInstance().markRecordAsErased(path);
-            successCount++;
-        }
-
-        int pct = static_cast<int>(((i + 1) * 100) / selectedPaths.size());
-        SendMessage(g_hProgressBar, PBM_SETPOS, pct, 0);
-    }
-
-    if (!g_currentDriveRoot.empty()) {
-        AuditLogger::getInstance().saveVaultToDisk(g_currentDriveRoot);
-    }
-
-    appendLog("[DONE] Purged " + std::to_string(successCount) + " items.");
-    populateDirectory(g_currentDirectory);
-}
-
-void UIManager::executeDeepCarveScan() {
-    int sel = SendMessage(g_hDriveCombo, CB_GETCURSEL, 0, 0);
-    if (sel == CB_ERR) return;
-
-    char buf[256] = {0};
-    SendMessageA(g_hDriveCombo, CB_GETLBTEXT, sel, (LPARAM)buf);
-    std::string str(buf);
-    std::string targetDrive = str.substr(0, str.find(' '));
-
-    appendLog("[WRITE-BLOCKER ASSERT] Verifying software read-only write protection on: " + targetDrive);
-    ForensicIntegrityEngine::assertWriteBlockProtection(targetDrive);
-
-    appendLog("[DEEP SCAN] Analyzing unallocated clusters on " + targetDrive + "...");
-    SendMessage(g_hProgressBar, PBM_SETPOS, 30, 0);
-
-    FileCarver carver;
-    auto results = carver.scanAndCarve(targetDrive);
-
-    SendMessage(g_hProgressBar, PBM_SETPOS, 100, 0);
-    appendLog("[SCAN COMPLETE] Found " + std::to_string(results.size()) + " validated artifacts.");
-    populateCarvedResults(results);
-}
-
-void UIManager::executeRecoverSelected() {
-    if (g_currentMode != UIViewMode::CARVED_RECOVERY || g_carvedCache.empty()) {
-        MessageBoxA(NULL, "Please run 'Deep Carve' first to find recoverable payload files.", "Notice", MB_ICONINFORMATION);
-        return;
-    }
-
-    int total = ListView_GetItemCount(g_hListView);
-    std::vector<CarvedFile> toRecover;
-
-    for (int i = 0; i < total; ++i) {
-        if (ListView_GetCheckState(g_hListView, i) && i < static_cast<int>(g_carvedCache.size())) {
-            toRecover.push_back(g_carvedCache[i]);
-        }
-    }
-
-    if (toRecover.empty()) {
-        MessageBoxA(NULL, "No artifacts checked for recovery.", "Notice", MB_ICONINFORMATION);
-        return;
-    }
-
-    std::string recoveryDir = "Recovered_Digital_Evidence";
-    FileCarver carver;
-    int restored = carver.saveArtifacts(toRecover, recoveryDir);
-
-    for (const auto& a : toRecover) {
-        std::string restoredPath = recoveryDir + "/" + a.filename;
-        auto manifest = ForensicIntegrityEngine::createEvidenceRecord(restoredPath);
-        appendLog("  [CHAIN-OF-CUSTODY] " + manifest.artifactName + " -> SHA256: " + manifest.sha256Hex);
-    }
-
-    SendMessage(g_hProgressBar, PBM_SETPOS, 100, 0);
-    appendLog("[RECOVERY] Restored " + std::to_string(restored) + " files to: ./" + recoveryDir);
-
-    char msgBuf[512];
-    snprintf(msgBuf, sizeof(msgBuf), "Recovered %d forensic artifact(s) with SHA-256 manifests to:\n.\\%s", restored, recoveryDir.c_str());
-    MessageBoxA(NULL, msgBuf, "Recovery Finished", MB_ICONINFORMATION);
-}
-
-void UIManager::verifyParityIntegrity() {
-    appendLog("[PARITY AUDIT] Running Key-Tied HMAC integrity audit against disk vault...");
-    if (!g_currentDriveRoot.empty()) {
-        AuditLogger::getInstance().loadVaultFromDisk(g_currentDriveRoot);
-    }
-
-    int total = ListView_GetItemCount(g_hListView);
-    for (int i = 0; i < total; ++i) {
-        char pathBuf[512] = {0};
-        ListView_GetItemText(g_hListView, i, 3, pathBuf, sizeof(pathBuf));
-        std::string p(pathBuf);
-        if (p.empty() || p.find("[Back") != std::string::npos) continue;
-
-        std::string statusResult;
-        bool valid = AuditLogger::getInstance().verifyTamperResistance(p, statusResult);
-        if (statusResult == "INTEGRITY_INTACT") {
-            appendLog(" [VALID INTACT] " + p);
-        } else if (statusResult == "LEGITIMATE_SECURE_ERASE") {
-            appendLog(" [CLEANSED RECORD] " + p + " (Verified Sanitized)");
-        } else {
-            appendLog(" [ALERT: " + statusResult + "] " + p);
-        }
-    }
-}
-
-void UIManager::executeAuditReport() {
-    std::string reportPath = "tamper_resistant_audit.txt";
-    AuditLogger::getInstance().generateReport(reportPath);
-    appendLog("[AUDIT REPORT] Exported signed manifest to: " + reportPath);
-    MessageBoxA(NULL, ("Forensic Audit Report generated:\n" + reportPath).c_str(), "Report Exported", MB_ICONINFORMATION);
+    appendLog("[INITIALIZED] Unified Forensic Sanitization & Anti-Forensic Defense Platform Ready.");
 }
 
 LRESULT CALLBACK UIManager::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
         case WM_CREATE:
+            g_hMainWnd = hwnd;
             createControls(hwnd);
             break;
+
+        case WM_APP_APPEND_LOG: {
+            auto* pStr = reinterpret_cast<std::string*>(wParam);
+            if (pStr) {
+                appendLog(*pStr);
+                delete pStr;
+            }
+            break;
+        }
+
+        case WM_APP_PROGRESS_SET: {
+            SendMessage(g_hProgressBar, PBM_SETPOS, (WPARAM)wParam, 0);
+            break;
+        }
+
+        case WM_APP_CARVE_COMPLETE: {
+            auto* pVec = reinterpret_cast<std::vector<CarvedFile>*>(wParam);
+            if (pVec) {
+                populateCarvedResults(*pVec);
+                appendLog("[CARVER COMPLETE] Discovered and scored " + std::to_string(pVec->size()) + " forensic artifacts.");
+                delete pVec;
+            }
+            break;
+        }
+
+        case WM_APP_ERASE_COMPLETE: {
+            populateDirectory(g_currentDirectory);
+            break;
+        }
+
+        case WM_APP_RECOVERY_DONE: {
+            int restored = static_cast<int>(wParam);
+            char msgBuf[512];
+            snprintf(msgBuf, sizeof(msgBuf), "Recovered %d forensic artifact(s) with SHA-256 manifests to:\n.\\Recovered_Digital_Evidence", restored);
+            MessageBoxA(hwnd, msgBuf, "Recovery Finished", MB_ICONINFORMATION);
+            break;
+        }
+
+        case WM_APP_PARITY_COMPLETE: {
+            appendLog("[PARITY AUDIT] Parity verification completed.");
+            break;
+        }
+
+        case WM_APP_VAULT_ALERT: {
+            MessageBoxA(hwnd, "CRITICAL ALERT: An unauthorized file deletion or data modification occurred outside the sanctioned shredder pipeline!",
+                        "Anti-Forensic Tamper Violation", MB_ICONERROR | MB_OK);
+            break;
+        }
 
         case WM_NOTIFY: {
             LPNMHDR lpnmh = (LPNMHDR)lParam;
@@ -648,8 +633,7 @@ LRESULT CALLBACK UIManager::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                 if (sel != CB_ERR) {
                     char buf[256] = {0};
                     SendMessageA(g_hDriveCombo, CB_GETLBTEXT, sel, (LPARAM)buf);
-                    std::string str(buf);
-                    std::string root = str.substr(0, str.find(' '));
+                    std::string root = std::string(buf).substr(0, std::string(buf).find(' '));
                     if (root.rfind("\\\\.\\", 0) != 0 && root.find(".raw") == std::string::npos && root.find(".dd") == std::string::npos) {
                         g_currentDriveRoot = root;
                         AuditLogger::getInstance().loadVaultFromDisk(g_currentDriveRoot);
@@ -664,14 +648,8 @@ LRESULT CALLBACK UIManager::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                 executeWipeEntireDrive();
             } else if (wmId == IDC_BTN_CARVE_SCAN) {
                 executeDeepCarveScan();
-            } else if (wmId == IDC_BTN_MFT_JOURNAL) {
-                executeMFTAndJournalAnalysis();
             } else if (wmId == IDC_BTN_INGEST_IMG) {
                 executeIngestForensicImage();
-            } else if (wmId == IDC_BTN_SLACK_PURGE) {
-                executeSlackPurge();
-            } else if (wmId == IDC_BTN_TIMESTOMP_CHK) {
-                executeTimestompScan();
             } else if (wmId == IDC_BTN_RECOVER_SEL) {
                 executeRecoverSelected();
             } else if (wmId == IDC_BTN_PARITY_CHK) {
@@ -712,9 +690,9 @@ bool UIManager::initializeGUI(HINSTANCE hInstance, int nCmdShow) {
 
     if (!RegisterClassExA(&wc)) return false;
 
-    HWND hwnd = CreateWindowExA(0, "ForensicUnifiedClass", "Unified Forensic Sanitization & Anti-Forensic Defense Platform",
+    HWND hwnd = CreateWindowExA(0, "ForensicUnifiedClass", "Unified Forensic Sanitization & Data Recovery Platform",
                                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
-                                CW_USEDEFAULT, CW_USEDEFAULT, 765, 595, NULL, NULL, hInstance, NULL);
+                                CW_USEDEFAULT, CW_USEDEFAULT, 765, 580, NULL, NULL, hInstance, NULL);
 
     if (!hwnd) return false;
     ShowWindow(hwnd, nCmdShow);
