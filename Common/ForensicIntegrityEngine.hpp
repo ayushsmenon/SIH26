@@ -24,10 +24,7 @@ public:
     static bool calculateDualHashForBuffer(const std::vector<uint8_t>& buffer, std::string& outSha256, std::string& outSecondaryHash);
     static bool assertWriteBlockProtection(const std::string& driveOrImagePath);
     static EvidenceHashManifest createEvidenceRecord(const std::string& artifactPath);
-
-    // HMAC-SHA256 over a file's full content, keyed with secretKey.
-    // Returns 64 lowercase hex chars. Returns "FILE_UNREADABLE" on failure.
-    // Used by AuditLogger for tamper-resistant parity records.
+    
     static std::string computeHMACSHA256(const std::string& filePath, uint64_t secretKey);
 
 private:

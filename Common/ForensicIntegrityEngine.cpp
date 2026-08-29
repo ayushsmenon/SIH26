@@ -193,13 +193,6 @@ EvidenceHashManifest ForensicIntegrityEngine::createEvidenceRecord(const std::st
     return record;
 }
 
-// =============================================================================
-// HMAC-SHA256
-// Computes a cryptographically sound keyed MAC over a file's full content.
-// Construction: SHA256(opad || SHA256(ipad || message)) — RFC 2104 compliant.
-// secretKey (8 bytes) is zero-padded to a 64-byte HMAC key block.
-// SHA256_CTX and all sha256* helpers stay private — only this method is public.
-// =============================================================================
 
 std::string ForensicIntegrityEngine::computeHMACSHA256(const std::string& filePath, uint64_t secretKey) {
     std::ifstream stream(filePath, std::ios::binary);
@@ -217,7 +210,6 @@ std::string ForensicIntegrityEngine::computeHMACSHA256(const std::string& filePa
         opad[i] = keyBlock[i] ^ 0x5C;
     }
 
-    // Inner hash: SHA256(ipad || file_content)
     SHA256_CTX innerCtx;
     sha256Init(&innerCtx);
     sha256Update(&innerCtx, ipad, 64);
@@ -232,7 +224,6 @@ std::string ForensicIntegrityEngine::computeHMACSHA256(const std::string& filePa
     uint8_t innerHash[32];
     sha256Final(&innerCtx, innerHash);
 
-    // Outer hash: SHA256(opad || innerHash)
     SHA256_CTX outerCtx;
     sha256Init(&outerCtx);
     sha256Update(&outerCtx, opad, 64);

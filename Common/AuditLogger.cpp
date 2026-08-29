@@ -18,10 +18,6 @@
 #include <windows.h>
 #endif
 
-// =============================================================================
-// Singleton
-// =============================================================================
-
 AuditLogger& AuditLogger::getInstance() {
     static AuditLogger instance;
     return instance;
@@ -41,11 +37,6 @@ void AuditLogger::setSecretKey(uint64_t key) {
     secretKey = key;
 }
 
-// =============================================================================
-// Internal helpers
-// =============================================================================
-
-// Thread-safe timestamp — uses localtime_s instead of localtime
 std::string AuditLogger::getTimestamp() {
     auto now     = std::chrono::system_clock::now();
     auto in_time = std::chrono::system_clock::to_time_t(now);
@@ -57,7 +48,7 @@ std::string AuditLogger::getTimestamp() {
 }
 
 // FNV-1a keyed with secretKey.
-// Used ONLY for hash-chaining log entries — not for file content integrity.
+// for hash-chaining log entries 
 std::string AuditLogger::computeChecksum(const std::string& input) {
     uint64_t hash = secretKey;
     for (char c : input) {
@@ -84,21 +75,11 @@ std::string AuditLogger::computeVaultIntegrity() {
     return ss.str();
 }
 
-// =============================================================================
-// HMAC-SHA256 — delegates to ForensicIntegrityEngine
-// SHA256 internals stay private there. AuditLogger just passes its secretKey.
-// =============================================================================
 
 std::string AuditLogger::computeKeyedHMAC(const std::string& filePath) {
     return ForensicIntegrityEngine::computeHMACSHA256(filePath, secretKey);
 }
 
-// =============================================================================
-// Hash-chained log()
-// Format: <timestamp> | [MODULE] | ACTION | STATUS | DETAILS | CHAIN:<sig>
-// Each sig covers (previousEntryHash + this record) — deleting any line
-// breaks the chain for every entry that follows it.
-// =============================================================================
 
 void AuditLogger::log(const std::string& module, const std::string& action,
                       const std::string& status, const std::string& details) {
@@ -115,11 +96,6 @@ void AuditLogger::log(const std::string& module, const std::string& action,
         logFile.flush();
     }
 }
-
-// =============================================================================
-// Parity vault — register / update / erase / verify
-// Public signatures unchanged — no other module is affected.
-// =============================================================================
 
 void AuditLogger::registerParityRecord(const std::string& filePath) {
     std::lock_guard<std::recursive_mutex> lock(logMutex);
@@ -194,10 +170,6 @@ bool AuditLogger::verifyTamperResistance(const std::string& filePath, std::strin
     return true;
 }
 
-// =============================================================================
-// Vault persistence — tab-delimited with self-integrity footer
-// =============================================================================
-
 void AuditLogger::saveVaultToDisk(const std::string& rootDirectory) {
     std::lock_guard<std::recursive_mutex> lock(logMutex);
 
@@ -217,7 +189,6 @@ void AuditLogger::saveVaultToDisk(const std::string& rootDirectory) {
             << r.timestamp     << "\n";
     }
 
-    // Self-integrity footer — any direct edit to the vault file invalidates this
     out << "VAULT_INTEGRITY:" << computeVaultIntegrity() << "\n";
     out.close();
 
@@ -245,7 +216,6 @@ void AuditLogger::loadVaultFromDisk(const std::string& rootDirectory) {
     while (std::getline(in, line)) {
         if (line.empty()) continue;
 
-        // Integrity footer is always the last line
         if (line.rfind("VAULT_INTEGRITY:", 0) == 0) {
             storedIntegrity = line.substr(16);
             continue;
@@ -255,11 +225,11 @@ void AuditLogger::loadVaultFromDisk(const std::string& rootDirectory) {
         ParityRecord r;
         std::string sizeStr;
 
-        std::getline(ss, r.filePath,      '\t');  // field 1: path
-        std::getline(ss, sizeStr,         '\t');  // field 2: size (string -> uint64)
-        std::getline(ss, r.hmacSignature, '\t');  // field 3: HMAC
-        std::getline(ss, r.state,         '\t');  // field 4: state
-        std::getline(ss, r.timestamp);            // field 5: timestamp
+        std::getline(ss, r.filePath,      '\t');  
+        std::getline(ss, sizeStr,         '\t');  
+        std::getline(ss, r.hmacSignature, '\t');  
+        std::getline(ss, r.state,         '\t');  
+        std::getline(ss, r.timestamp);            
 
         if (r.filePath.empty()) continue;
 
@@ -272,7 +242,6 @@ void AuditLogger::loadVaultFromDisk(const std::string& rootDirectory) {
         parityVault.push_back(r);
     }
 
-    // Verify vault self-integrity before trusting any record
     if (!storedIntegrity.empty()) {
         std::string recomputed = computeVaultIntegrity();
         if (recomputed != storedIntegrity) {
@@ -287,10 +256,6 @@ void AuditLogger::loadVaultFromDisk(const std::string& rootDirectory) {
         "Loaded " + std::to_string(parityVault.size()) + " verified records.");
 }
 
-// =============================================================================
-// Real-time directory watcher
-// isWatching is std::atomic<bool> — safe across main thread and watcher thread
-// =============================================================================
 
 void AuditLogger::startContinuousWatcher(const std::string& directoryToWatch, void* hwndNotify) {
     stopContinuousWatcher();
@@ -358,10 +323,6 @@ void AuditLogger::startContinuousWatcher(const std::string& directoryToWatch, vo
 void AuditLogger::stopContinuousWatcher() {
     isWatching = false;
 }
-
-// =============================================================================
-// Report generation — ForensiX branded header
-// =============================================================================
 
 void AuditLogger::generateReport(const std::string& outputPath) {
     std::lock_guard<std::recursive_mutex> lock(logMutex);

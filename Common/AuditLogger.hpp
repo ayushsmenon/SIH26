@@ -25,7 +25,6 @@ public:
              const std::string& status, const std::string& details);
     void generateReport(const std::string& outputPath);
 
-    // Tamper-resistant parity vault
     std::string computeKeyedHMAC(const std::string& filePath);
     void registerParityRecord(const std::string& filePath);
     void markRecordAsErased(const std::string& filePath);
@@ -34,7 +33,6 @@ public:
     void saveVaultToDisk(const std::string& rootDirectory);
     void loadVaultFromDisk(const std::string& rootDirectory);
 
-    // Real-time filesystem watcher
     void startContinuousWatcher(const std::string& directoryToWatch, void* hwndNotify);
     void stopContinuousWatcher();
 
@@ -52,7 +50,7 @@ private:
     std::atomic<bool>         isWatching{false};
     std::string               watchedDirectory;
 
-    // Hash chain — each log entry signs (previousEntryHash + record)
+    // Hash chaining each log entry signs 
     std::string               previousEntryHash{"0000000000000000"};
 
     std::string computeChecksum(const std::string& input); // FNV keyed — log-line signing only
