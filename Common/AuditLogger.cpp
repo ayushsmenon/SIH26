@@ -1,5 +1,10 @@
+#include "AuditLogger.hpp"
+#include "ForensicIntegrityEngine.hpp"
+#include "UIMessages.hpp"
+
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <iomanip>
 #include <sstream>
 #include <thread>
@@ -12,9 +17,6 @@
 #if defined(_WIN32)
 #include <windows.h>
 #endif
-
-#include "AuditLogger.hpp"
-#include "UIMessages.hpp"
 
 AuditLogger& AuditLogger::getInstance() {
     static AuditLogger instance;
@@ -36,13 +38,17 @@ void AuditLogger::setSecretKey(uint64_t key) {
 }
 
 std::string AuditLogger::getTimestamp() {
-    auto now = std::chrono::system_clock::now();
+    auto now     = std::chrono::system_clock::now();
     auto in_time = std::chrono::system_clock::to_time_t(now);
+    struct tm tm_info = {};
+    localtime_s(&tm_info, &in_time);
     std::stringstream ss;
-    ss << std::put_time(std::localtime(&in_time), "%Y-%m-%d %H:%M:%S");
+    ss << std::put_time(&tm_info, "%Y-%m-%d %H:%M:%S");
     return ss.str();
 }
 
+// FNV-1a keyed with secretKey.
+// for hash-chaining log entries 
 std::string AuditLogger::computeChecksum(const std::string& input) {
     uint64_t hash = secretKey;
     for (char c : input) {
@@ -54,21 +60,41 @@ std::string AuditLogger::computeChecksum(const std::string& input) {
     return ss.str();
 }
 
-std::string AuditLogger::computeKeyedHMAC(const std::string& filePath) {
-    std::ifstream stream(filePath, std::ios::binary);
-    if (!stream.is_open()) return "FILE_UNREADABLE";
-
-    uint64_t hash = secretKey;
-    char buffer[65536];
-    while (stream.read(buffer, sizeof(buffer)) || stream.gcount() > 0) {
-        for (std::streamsize i = 0; i < stream.gcount(); ++i) {
-            hash ^= static_cast<uint8_t>(buffer[i]);
-            hash *= 1099511628211ULL;
+// FNV over all parity vault records — detects direct edits to the vault file.
+std::string AuditLogger::computeVaultIntegrity() {
+    uint64_t sig = secretKey;
+    for (const auto& r : parityVault) {
+        std::string line = r.filePath + r.hmacSignature + r.state;
+        for (char c : line) {
+            sig ^= static_cast<uint8_t>(c);
+            sig *= 1099511628211ULL;
         }
     }
     std::stringstream ss;
-    ss << std::hex << std::setw(16) << std::setfill('0') << hash;
+    ss << std::hex << std::setw(16) << std::setfill('0') << sig;
     return ss.str();
+}
+
+
+std::string AuditLogger::computeKeyedHMAC(const std::string& filePath) {
+    return ForensicIntegrityEngine::computeHMACSHA256(filePath, secretKey);
+}
+
+
+void AuditLogger::log(const std::string& module, const std::string& action,
+                      const std::string& status, const std::string& details) {
+    std::lock_guard<std::recursive_mutex> lock(logMutex);
+    std::string ts     = getTimestamp();
+    std::string record = ts + " | [" + module + "] | " + action + " | " + status + " | " + details;
+
+    std::string chainInput = previousEntryHash + record;
+    std::string sig        = computeChecksum(chainInput);
+    previousEntryHash      = sig;
+
+    if (logFile.is_open()) {
+        logFile << record << " | CHAIN:" << sig << "\n";
+        logFile.flush();
+    }
 }
 
 void AuditLogger::registerParityRecord(const std::string& filePath) {
@@ -78,28 +104,30 @@ void AuditLogger::registerParityRecord(const std::string& filePath) {
     if (ec) sz = 0;
 
     std::string hmac = computeKeyedHMAC(filePath);
+
     for (auto& rec : parityVault) {
         if (rec.filePath == filePath) {
-            rec.fileSize = sz;
+            rec.fileSize      = sz;
             rec.hmacSignature = hmac;
-            rec.state = "ACTIVE_TRACKED";
-            rec.timestamp = getTimestamp();
+            rec.state         = "ACTIVE_TRACKED";
+            rec.timestamp     = getTimestamp();
             log("PARITY_VAULT", "UPDATE_RECORD", "OK", filePath);
             return;
         }
     }
 
     parityVault.push_back({filePath, sz, hmac, "ACTIVE_TRACKED", getTimestamp()});
-    log("PARITY_VAULT", "REGISTER_KEYED", "OK", filePath + " | HMAC:" + hmac);
+    log("PARITY_VAULT", "REGISTER_KEYED", "OK", filePath + " | HMAC-SHA256:" + hmac);
 }
 
 void AuditLogger::markRecordAsErased(const std::string& filePath) {
     std::lock_guard<std::recursive_mutex> lock(logMutex);
     for (auto& rec : parityVault) {
         if (rec.filePath == filePath) {
-            rec.state = "SECURELY_ERASED_VERIFIED";
-            rec.hmacSignature = "0000000000000000";
-            rec.timestamp = getTimestamp();
+            rec.state         = "SECURELY_ERASED_VERIFIED";
+            // 64 hex zeros = cleared SHA256-width HMAC slot
+            rec.hmacSignature = std::string(64, '0');
+            rec.timestamp     = getTimestamp();
             log("PARITY_VAULT", "STATE_CHANGE", "SUCCESS", filePath + " -> SECURELY_ERASED");
             return;
         }
@@ -119,7 +147,8 @@ bool AuditLogger::verifyTamperResistance(const std::string& filePath, std::strin
                     return true;
                 } else {
                     outStatus = "FLAGGED_UNAUTHORIZED_DELETION";
-                    log("TAMPER_ALARM", "INTEGRITY_VIOLATION", "CRITICAL", filePath + " was removed without sanctioned secure shredding!");
+                    log("TAMPER_ALARM", "INTEGRITY_VIOLATION", "CRITICAL",
+                        filePath + " was removed without sanctioned secure shredding!");
                     return false;
                 }
             }
@@ -130,7 +159,8 @@ bool AuditLogger::verifyTamperResistance(const std::string& filePath, std::strin
                 return true;
             } else {
                 outStatus = "FLAGGED_MODIFIED_DATA";
-                log("TAMPER_ALARM", "INTEGRITY_VIOLATION", "CRITICAL", filePath + " payload content has been altered!");
+                log("TAMPER_ALARM", "INTEGRITY_VIOLATION", "CRITICAL",
+                    filePath + " payload content has been altered!");
                 return false;
             }
         }
@@ -142,18 +172,24 @@ bool AuditLogger::verifyTamperResistance(const std::string& filePath, std::strin
 
 void AuditLogger::saveVaultToDisk(const std::string& rootDirectory) {
     std::lock_guard<std::recursive_mutex> lock(logMutex);
+
     std::string vaultPath = rootDirectory;
-    if (!vaultPath.empty() && vaultPath.back() != '\\' && vaultPath.back() != '/') {
+    if (!vaultPath.empty() && vaultPath.back() != '\\' && vaultPath.back() != '/')
         vaultPath += "\\";
-    }
     vaultPath += ".forensic_parity.vault";
 
     std::ofstream out(vaultPath, std::ios::binary | std::ios::trunc);
     if (!out.is_open()) return;
 
     for (const auto& r : parityVault) {
-        out << r.filePath << "\t" << r.fileSize << "\t" << r.hmacSignature << "\t" << r.state << "\t" << r.timestamp << "\n";
+        out << r.filePath      << "\t"
+            << r.fileSize      << "\t"
+            << r.hmacSignature << "\t"
+            << r.state         << "\t"
+            << r.timestamp     << "\n";
     }
+
+    out << "VAULT_INTEGRITY:" << computeVaultIntegrity() << "\n";
     out.close();
 
 #if defined(_WIN32)
@@ -164,10 +200,10 @@ void AuditLogger::saveVaultToDisk(const std::string& rootDirectory) {
 
 void AuditLogger::loadVaultFromDisk(const std::string& rootDirectory) {
     std::lock_guard<std::recursive_mutex> lock(logMutex);
+
     std::string vaultPath = rootDirectory;
-    if (!vaultPath.empty() && vaultPath.back() != '\\' && vaultPath.back() != '/') {
+    if (!vaultPath.empty() && vaultPath.back() != '\\' && vaultPath.back() != '/')
         vaultPath += "\\";
-    }
     vaultPath += ".forensic_parity.vault";
 
     std::ifstream in(vaultPath, std::ios::binary);
@@ -175,24 +211,55 @@ void AuditLogger::loadVaultFromDisk(const std::string& rootDirectory) {
 
     parityVault.clear();
     std::string line;
+    std::string storedIntegrity;
+
     while (std::getline(in, line)) {
         if (line.empty()) continue;
+
+        if (line.rfind("VAULT_INTEGRITY:", 0) == 0) {
+            storedIntegrity = line.substr(16);
+            continue;
+        }
+
         std::stringstream ss(line);
         ParityRecord r;
-        std::getline(ss, r.filePath, '\t');
-        ss >> r.fileSize;
-        std::getline(ss, r.hmacSignature, '\t');
-        std::getline(ss, r.hmacSignature, '\t');
-        std::getline(ss, r.state, '\t');
-        std::getline(ss, r.timestamp);
-        if (!r.filePath.empty()) parityVault.push_back(r);
+        std::string sizeStr;
+
+        std::getline(ss, r.filePath,      '\t');  
+        std::getline(ss, sizeStr,         '\t');  
+        std::getline(ss, r.hmacSignature, '\t');  
+        std::getline(ss, r.state,         '\t');  
+        std::getline(ss, r.timestamp);            
+
+        if (r.filePath.empty()) continue;
+
+        try {
+            r.fileSize = std::stoull(sizeStr);
+        } catch (...) {
+            r.fileSize = 0;
+        }
+
+        parityVault.push_back(r);
     }
-    log("PARITY_VAULT", "LOAD_FROM_DRIVE", "SUCCESS", "Loaded " + std::to_string(parityVault.size()) + " records.");
+
+    if (!storedIntegrity.empty()) {
+        std::string recomputed = computeVaultIntegrity();
+        if (recomputed != storedIntegrity) {
+            log("TAMPER_ALARM", "VAULT_INTEGRITY", "CRITICAL",
+                "Vault file tampered or corrupted — all records rejected: " + vaultPath);
+            parityVault.clear();
+            return;
+        }
+    }
+
+    log("PARITY_VAULT", "LOAD_FROM_DRIVE", "SUCCESS",
+        "Loaded " + std::to_string(parityVault.size()) + " verified records.");
 }
+
 
 void AuditLogger::startContinuousWatcher(const std::string& directoryToWatch, void* hwndNotify) {
     stopContinuousWatcher();
-    isWatching = true;
+    isWatching       = true;
     watchedDirectory = directoryToWatch;
 
     std::thread([this, directoryToWatch, hwndNotify]() {
@@ -200,11 +267,7 @@ void AuditLogger::startContinuousWatcher(const std::string& directoryToWatch, vo
             directoryToWatch.c_str(),
             FILE_LIST_DIRECTORY,
             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-            NULL,
-            OPEN_EXISTING,
-            FILE_FLAG_BACKUP_SEMANTICS,
-            NULL
-        );
+            NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
 
         if (hDir == INVALID_HANDLE_VALUE) {
             isWatching = false;
@@ -215,48 +278,44 @@ void AuditLogger::startContinuousWatcher(const std::string& directoryToWatch, vo
         DWORD bytesReturned = 0;
 
         while (isWatching) {
-            if (ReadDirectoryChangesW(
+            if (!ReadDirectoryChangesW(
                     hDir, buffer.data(), static_cast<DWORD>(buffer.size()), TRUE,
                     FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE,
-                    &bytesReturned, NULL, NULL) && bytesReturned > 0) {
+                    &bytesReturned, NULL, NULL) || bytesReturned == 0) {
+                continue;
+            }
 
-                DWORD offset = 0;
-                do {
-                    auto* fni = reinterpret_cast<FILE_NOTIFY_INFORMATION*>(&buffer[offset]);
-                    std::wstring wname(fni->FileName, fni->FileNameLength / sizeof(wchar_t));
-                    std::string fname(wname.begin(), wname.end());
-                    
-                    if (fname != ".forensic_parity.vault") {
-                        std::string fullPath = directoryToWatch + "\\" + fname;
+            DWORD offset = 0;
+            do {
+                auto* fni = reinterpret_cast<FILE_NOTIFY_INFORMATION*>(&buffer[offset]);
+                std::wstring wname(fni->FileName, fni->FileNameLength / sizeof(wchar_t));
+                std::string  fname(wname.begin(), wname.end());
 
-                        if (fni->Action == FILE_ACTION_REMOVED) {
-                            std::string statusResult;
-                            bool legitimate = verifyTamperResistance(fullPath, statusResult);
-                            if (!legitimate && statusResult == "FLAGGED_UNAUTHORIZED_DELETION") {
-                                auto* msgAlloc = new std::string("[CRITICAL TAMPER ALARM] Unauthorized file deletion: " + fullPath);
-                                if (hwndNotify) {
-                                    PostMessageA((HWND)hwndNotify, WM_APP_APPEND_LOG, (WPARAM)msgAlloc, 0);
-                                    PostMessageA((HWND)hwndNotify, WM_APP_VAULT_ALERT, 0, 0);
-                                }
-                            }
-                        } else if (fni->Action == FILE_ACTION_MODIFIED) {
-                            std::string statusResult;
-                            bool legitimate = verifyTamperResistance(fullPath, statusResult);
-                            if (!legitimate && statusResult == "FLAGGED_MODIFIED_DATA") {
-                                auto* msgAlloc = new std::string("[CRITICAL TAMPER ALARM] Unauthorized payload tampering: " + fullPath);
-                                if (hwndNotify) {
-                                    PostMessageA((HWND)hwndNotify, WM_APP_APPEND_LOG, (WPARAM)msgAlloc, 0);
-                                    PostMessageA((HWND)hwndNotify, WM_APP_VAULT_ALERT, 0, 0);
-                                }
+                if (fname != ".forensic_parity.vault") {
+                    std::string fullPath    = directoryToWatch + "\\" + fname;
+                    std::string statusResult;
+
+                    if (fni->Action == FILE_ACTION_REMOVED || fni->Action == FILE_ACTION_MODIFIED) {
+                        bool legitimate = verifyTamperResistance(fullPath, statusResult);
+                        if (!legitimate) {
+                            std::string alertMsg = (fni->Action == FILE_ACTION_REMOVED)
+                                ? "[CRITICAL TAMPER ALARM] Unauthorized deletion: " + fullPath
+                                : "[CRITICAL TAMPER ALARM] Unauthorized modification: " + fullPath;
+
+                            auto* msgAlloc = new std::string(alertMsg);
+                            if (hwndNotify) {
+                                PostMessageA((HWND)hwndNotify, WM_APP_APPEND_LOG, (WPARAM)msgAlloc, 0);
+                                PostMessageA((HWND)hwndNotify, WM_APP_VAULT_ALERT, 0, 0);
                             }
                         }
                     }
+                }
 
-                    if (fni->NextEntryOffset == 0) break;
-                    offset += fni->NextEntryOffset;
-                } while (offset < bytesReturned);
-            }
+                if (fni->NextEntryOffset == 0) break;
+                offset += fni->NextEntryOffset;
+            } while (offset < bytesReturned);
         }
+
         CloseHandle(hDir);
     }).detach();
 }
@@ -265,29 +324,35 @@ void AuditLogger::stopContinuousWatcher() {
     isWatching = false;
 }
 
-void AuditLogger::log(const std::string& module, const std::string& action, const std::string& status, const std::string& details) {
-    std::lock_guard<std::recursive_mutex> lock(logMutex);
-    std::string ts = getTimestamp();
-    std::string record = ts + " | [" + module + "] | " + action + " | " + status + " | " + details;
-    std::string sig = computeChecksum(record);
-    if (logFile.is_open()) {
-        logFile << record << " | KEYED_SIG:" << sig << "\n";
-        logFile.flush();
-    }
-}
-
 void AuditLogger::generateReport(const std::string& outputPath) {
     std::lock_guard<std::recursive_mutex> lock(logMutex);
     std::ifstream src("audit_trail.log", std::ios::binary);
     std::ofstream dst(outputPath, std::ios::binary);
-    dst << "==============================================================================\n"
-        << "      INTEGRITY AUDIT & KEYED PARITY MANIFEST REPORT                 \n"
-        << "      Generated: " << getTimestamp() << "\n"
-        << "==============================================================================\n\n"
-        << "--- PARITY VAULT ENTRIES ---\n";
+
+    dst << "================================================================================\n"
+        << "  ForensiX  |  Unified Forensic Sanitization & Recovery Platform\n"
+        << "================================================================================\n"
+        << "  Report Type  : Integrity Audit & Evidence Chain-of-Custody Manifest\n"
+        << "  Generated    : " << getTimestamp() << "\n"
+        << "  Erasure Std  : NIST SP 800-88 Rev.1 | DoD 5220.22-M\n"
+        << "  Hash Algo    : HMAC-SHA256 (RFC 2104) + FNV-1a64 Triage\n"
+        << "  Log Integrity: Hash-Chained Audit Entries (tamper-evident)\n"
+        << "  Vault Status : Tamper-Resistant Parity Vault | Write-Blocker Enforced\n"
+        << "================================================================================\n\n"
+        << "--- PARITY VAULT ENTRIES (" << parityVault.size() << " records) ---\n";
+
     for (const auto& p : parityVault) {
-        dst << "[" << p.state << "] " << p.filePath << " (" << p.fileSize << " B) | HMAC: " << p.hmacSignature << " | " << p.timestamp << "\n";
+        dst << "  [" << p.state << "]\n"
+            << "   Path      : " << p.filePath  << "\n"
+            << "   Size      : " << p.fileSize  << " bytes\n"
+            << "   HMAC-SHA256: " << p.hmacSignature << "\n"
+            << "   Timestamp : " << p.timestamp << "\n\n";
     }
-    dst << "\n--- AUDIT TRAIL RECORDS ---\n";
+
+    dst << "--- AUDIT TRAIL (hash-chained entries) ---\n";
     if (src.is_open()) dst << src.rdbuf();
+
+    dst << "\n================================================================================\n"
+        << "  END OF REPORT — ForensiX\n"
+        << "================================================================================\n";
 }
