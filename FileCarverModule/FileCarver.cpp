@@ -130,7 +130,9 @@ std::vector<CarvedFile> FileCarver::scanAndCarve(const std::string& diskTargetPa
 
             size_t totalBytesInBuf = carryOver + bytesRead;
             std::vector<std::future<std::vector<CarvedFile>>> futures;
-            size_t subChunkSize = totalBytesInBuf / numThreads;
+            
+            // Align thread subchunks to 512-byte boundaries
+            size_t subChunkSize = ((totalBytesInBuf / numThreads) / 512) * 512;
             constexpr size_t MAX_SIG_HEADER = 16;
 
             for (unsigned int t = 0; t < numThreads; ++t) {
@@ -140,7 +142,8 @@ std::vector<CarvedFile> FileCarver::scanAndCarve(const std::string& diskTargetPa
                 futures.push_back(std::async(std::launch::async, [this, &chunkBuffer, startIdx, endIdx, totalBytesInBuf, globalOffset]() {
                     std::vector<CarvedFile> localFound;
 
-                    for (size_t i = startIdx; i < endIdx; ++i) {
+                    // Sector-aligned stepping (512 bytes)
+                    for (size_t i = startIdx; i < endIdx; i += 512) {
                         uint8_t firstByte = chunkBuffer[i];
                         const auto& matchingSigs = sigLookup[firstByte];
                         if (matchingSigs.empty()) continue; 
@@ -166,12 +169,16 @@ std::vector<CarvedFile> FileCarver::scanAndCarve(const std::string& diskTargetPa
                                     size_t footerEnd = 0;
 
                                     if (!sig.footer.empty()) {
-                                        for (size_t j = i + sig.header.size(); j + sig.footer.size() <= maxEnd; ++j) {
-                                            if (std::memcmp(sig.footer.data(), &chunkBuffer[j], sig.footer.size()) == 0) {
-                                                footerEnd = j + sig.footer.size();
-                                                footerFound = true;
-                                                break;
-                                            }
+                                        // std::search is highly optimized for memory block scanning
+                                        auto it = std::search(
+                                            chunkBuffer.begin() + i + sig.header.size(),
+                                            chunkBuffer.begin() + maxEnd,
+                                            sig.footer.begin(), sig.footer.end()
+                                        );
+                                        
+                                        if (it != chunkBuffer.begin() + maxEnd) {
+                                            footerEnd = std::distance(chunkBuffer.begin(), it) + sig.footer.size();
+                                            footerFound = true;
                                         }
                                     }
 
@@ -181,6 +188,11 @@ std::vector<CarvedFile> FileCarver::scanAndCarve(const std::string& diskTargetPa
 
                                 double confidence = FileClassifier::scoreIntegrity(sig, fileData, footerFound, isReconstructed);
                                 localFound.push_back({"", sig.extension, globalOffset + i, fileLen, confidence, std::move(fileData), isReconstructed});
+                                
+                                // Fast-forward pointer to skip inner payload
+                                if (fileLen > 512) {
+                                    i += ((fileLen / 512) * 512) - 512;
+                                }
                                 break;
                             }
                         }
@@ -208,7 +220,6 @@ std::vector<CarvedFile> FileCarver::scanAndCarve(const std::string& diskTargetPa
     }
 #endif
 
-    // Fallback path for flat disk images (.raw, .dd, .img)
     if (useFallback) {
         std::ifstream disk(diskTargetPath, std::ios::binary);
         if (disk.is_open()) {
@@ -216,7 +227,7 @@ std::vector<CarvedFile> FileCarver::scanAndCarve(const std::string& diskTargetPa
                 size_t bytesRead = disk.gcount();
                 size_t totalBytesInBuf = carryOver + bytesRead;
 
-                for (size_t i = 0; i < totalBytesInBuf; ++i) {
+                for (size_t i = 0; i < totalBytesInBuf; i += 512) {
                     uint8_t firstByte = chunkBuffer[i];
                     const auto& matchingSigs = sigLookup[firstByte];
                     if (matchingSigs.empty()) continue;
@@ -242,12 +253,15 @@ std::vector<CarvedFile> FileCarver::scanAndCarve(const std::string& diskTargetPa
                                 size_t footerEnd = 0;
 
                                 if (!sig.footer.empty()) {
-                                    for (size_t j = i + sig.header.size(); j + sig.footer.size() <= maxEnd; ++j) {
-                                        if (std::memcmp(sig.footer.data(), &chunkBuffer[j], sig.footer.size()) == 0) {
-                                            footerEnd = j + sig.footer.size();
-                                            footerFound = true;
-                                            break;
-                                        }
+                                    auto it = std::search(
+                                        chunkBuffer.begin() + i + sig.header.size(),
+                                        chunkBuffer.begin() + maxEnd,
+                                        sig.footer.begin(), sig.footer.end()
+                                    );
+                                    
+                                    if (it != chunkBuffer.begin() + maxEnd) {
+                                        footerEnd = std::distance(chunkBuffer.begin(), it) + sig.footer.size();
+                                        footerFound = true;
                                     }
                                 }
 
@@ -257,6 +271,10 @@ std::vector<CarvedFile> FileCarver::scanAndCarve(const std::string& diskTargetPa
 
                             double confidence = FileClassifier::scoreIntegrity(sig, fileData, footerFound, isReconstructed);
                             recovered.push_back({"", sig.extension, globalOffset + i, fileLen, confidence, std::move(fileData), isReconstructed});
+                            
+                            if (fileLen > 512) {
+                                i += ((fileLen / 512) * 512) - 512;
+                            }
                             break;
                         }
                     }
@@ -273,7 +291,6 @@ std::vector<CarvedFile> FileCarver::scanAndCarve(const std::string& diskTargetPa
         }
     }
 
-    // Deduplicate boundary overlaps and assign filenames
     std::sort(recovered.begin(), recovered.end(), [](const CarvedFile& a, const CarvedFile& b) {
         return a.offset < b.offset;
     });
