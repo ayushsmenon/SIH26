@@ -37,7 +37,6 @@ bool FileCarver::retrieveVolumeBitmap(HANDLE hVolume, std::vector<uint8_t>& outB
     STARTING_LCN_INPUT_BUFFER inputLcn = {};
     inputLcn.StartingLcn.QuadPart = 0;
 
-    // Allocate an initial 8 MB buffer to hold the cluster allocation table
     DWORD bufferSize = 8 * 1024 * 1024;
     std::vector<uint8_t> rawBuffer(bufferSize);
     DWORD bytesReturned = 0;
@@ -78,14 +77,14 @@ std::vector<CarvedFile> FileCarver::scanAndCarve(const std::string& diskTargetPa
         targetVolume = "\\\\.\\" + targetVolume;
     }
 
-    constexpr size_t CHUNK_SIZE = 16 * 1024 * 1024; // 16 MB read buffer
+    constexpr size_t CHUNK_SIZE = 16 * 1024 * 1024; 
     constexpr size_t OVERLAP_SIZE = 64 * 1024;
     std::vector<uint8_t> chunkBuffer(CHUNK_SIZE + OVERLAP_SIZE);
     size_t carryOver = 0;
     uint64_t globalOffset = 0;
-    int count = 0;
 
     const unsigned int numThreads = std::max(1u, std::thread::hardware_concurrency());
+    bool useFallback = true;
 
 #if defined(_WIN32)
     HANDLE hDrive = CreateFileA(targetVolume.c_str(), GENERIC_READ,
@@ -93,6 +92,7 @@ std::vector<CarvedFile> FileCarver::scanAndCarve(const std::string& diskTargetPa
                                 NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
 
     if (hDrive != INVALID_HANDLE_VALUE) {
+        useFallback = false;
         std::vector<uint8_t> volumeBitmap;
         uint64_t totalClusters = 0;
         uint32_t clusterSize = 4096;
@@ -105,19 +105,15 @@ std::vector<CarvedFile> FileCarver::scanAndCarve(const std::string& diskTargetPa
 
         DWORD bytesRead = 0;
         while (true) {
-            // High-Speed $Bitmap Skipping Optimization
             if (hasBitmap && clusterSize > 0) {
                 uint64_t currentCluster = globalOffset / clusterSize;
-                
-                // Count contiguous allocated clusters to fast-forward disk pointer
                 uint64_t skipClusters = 0;
                 while ((currentCluster + skipClusters) < totalClusters &&
                        isClusterAllocated(volumeBitmap, currentCluster + skipClusters)) {
                     skipClusters++;
                 }
 
-                // If a large span of allocated data is found, skip reading it from hardware
-                if (skipClusters > 64) { // Jump spans > 256 KB
+                if (skipClusters > 64) {
                     uint64_t skipBytes = skipClusters * clusterSize;
                     LARGE_INTEGER liSkip;
                     liSkip.QuadPart = static_cast<LONGLONG>(globalOffset + skipBytes);
@@ -133,14 +129,13 @@ std::vector<CarvedFile> FileCarver::scanAndCarve(const std::string& diskTargetPa
             }
 
             size_t totalBytesInBuf = carryOver + bytesRead;
-
-            // Multi-Threaded Chunk Range Processing
             std::vector<std::future<std::vector<CarvedFile>>> futures;
             size_t subChunkSize = totalBytesInBuf / numThreads;
+            constexpr size_t MAX_SIG_HEADER = 16;
 
             for (unsigned int t = 0; t < numThreads; ++t) {
                 size_t startIdx = t * subChunkSize;
-                size_t endIdx = (t == numThreads - 1) ? totalBytesInBuf : (startIdx + subChunkSize);
+                size_t endIdx = (t == numThreads - 1) ? totalBytesInBuf : std::min(totalBytesInBuf, (t + 1) * subChunkSize + MAX_SIG_HEADER);
 
                 futures.push_back(std::async(std::launch::async, [this, &chunkBuffer, startIdx, endIdx, totalBytesInBuf, globalOffset]() {
                     std::vector<CarvedFile> localFound;
@@ -148,7 +143,7 @@ std::vector<CarvedFile> FileCarver::scanAndCarve(const std::string& diskTargetPa
                     for (size_t i = startIdx; i < endIdx; ++i) {
                         uint8_t firstByte = chunkBuffer[i];
                         const auto& matchingSigs = sigLookup[firstByte];
-                        if (matchingSigs.empty()) continue; // O(1) jump table skip
+                        if (matchingSigs.empty()) continue; 
 
                         for (const FileSignature* pSig : matchingSigs) {
                             const auto& sig = *pSig;
@@ -197,8 +192,6 @@ std::vector<CarvedFile> FileCarver::scanAndCarve(const std::string& diskTargetPa
             for (auto& f : futures) {
                 auto batch = f.get();
                 for (auto& item : batch) {
-                    item.filename = (item.isFragmentReconstructed ? "gap_reconstructed_" : "carved_artifact_") +
-                                    std::to_string(++count) + "." + item.extension;
                     recovered.push_back(std::move(item));
                 }
             }
@@ -212,75 +205,91 @@ std::vector<CarvedFile> FileCarver::scanAndCarve(const std::string& diskTargetPa
             }
         }
         CloseHandle(hDrive);
-        return recovered;
     }
 #endif
 
     // Fallback path for flat disk images (.raw, .dd, .img)
-    std::ifstream disk(diskTargetPath, std::ios::binary);
-    if (!disk.is_open()) return recovered;
+    if (useFallback) {
+        std::ifstream disk(diskTargetPath, std::ios::binary);
+        if (disk.is_open()) {
+            while (disk.read(reinterpret_cast<char*>(chunkBuffer.data() + carryOver), CHUNK_SIZE) || disk.gcount() > 0) {
+                size_t bytesRead = disk.gcount();
+                size_t totalBytesInBuf = carryOver + bytesRead;
 
-    while (disk.read(reinterpret_cast<char*>(chunkBuffer.data() + carryOver), CHUNK_SIZE) || disk.gcount() > 0) {
-        size_t bytesRead = disk.gcount();
-        size_t totalBytesInBuf = carryOver + bytesRead;
+                for (size_t i = 0; i < totalBytesInBuf; ++i) {
+                    uint8_t firstByte = chunkBuffer[i];
+                    const auto& matchingSigs = sigLookup[firstByte];
+                    if (matchingSigs.empty()) continue;
 
-        for (size_t i = 0; i < totalBytesInBuf; ++i) {
-            uint8_t firstByte = chunkBuffer[i];
-            const auto& matchingSigs = sigLookup[firstByte];
-            if (matchingSigs.empty()) continue;
+                    for (const FileSignature* pSig : matchingSigs) {
+                        const auto& sig = *pSig;
+                        if (i + sig.header.size() <= totalBytesInBuf &&
+                            std::memcmp(sig.header.data(), &chunkBuffer[i], sig.header.size()) == 0) {
 
-            for (const FileSignature* pSig : matchingSigs) {
-                const auto& sig = *pSig;
-                if (i + sig.header.size() <= totalBytesInBuf &&
-                    std::memcmp(sig.header.data(), &chunkBuffer[i], sig.header.size()) == 0) {
+                            std::vector<uint8_t> fileData;
+                            size_t fileLen = 0;
+                            bool isReconstructed = false;
+                            bool footerFound = false;
 
-                    std::vector<uint8_t> fileData;
-                    size_t fileLen = 0;
-                    bool isReconstructed = false;
-                    bool footerFound = false;
-
-                    if (sig.strategy == CarveStrategy::BIFRAGMENT_GAP && !sig.footer.empty()) {
-                        isReconstructed = FragmentReconstructor::attemptBifragmentGapRecovery(
-                            chunkBuffer, i, sig, fileData, fileLen);
-                        footerFound = !fileData.empty();
-                    }
-
-                    if (fileData.empty()) {
-                        size_t maxEnd = std::min<size_t>(totalBytesInBuf, i + sig.maxCarveSize);
-                        size_t footerEnd = 0;
-
-                        if (!sig.footer.empty()) {
-                            for (size_t j = i + sig.header.size(); j + sig.footer.size() <= maxEnd; ++j) {
-                                if (std::memcmp(sig.footer.data(), &chunkBuffer[j], sig.footer.size()) == 0) {
-                                    footerEnd = j + sig.footer.size();
-                                    footerFound = true;
-                                    break;
-                                }
+                            if (sig.strategy == CarveStrategy::BIFRAGMENT_GAP && !sig.footer.empty()) {
+                                isReconstructed = FragmentReconstructor::attemptBifragmentGapRecovery(
+                                    chunkBuffer, i, sig, fileData, fileLen);
+                                footerFound = !fileData.empty();
                             }
+
+                            if (fileData.empty()) {
+                                size_t maxEnd = std::min<size_t>(totalBytesInBuf, i + sig.maxCarveSize);
+                                size_t footerEnd = 0;
+
+                                if (!sig.footer.empty()) {
+                                    for (size_t j = i + sig.header.size(); j + sig.footer.size() <= maxEnd; ++j) {
+                                        if (std::memcmp(sig.footer.data(), &chunkBuffer[j], sig.footer.size()) == 0) {
+                                            footerEnd = j + sig.footer.size();
+                                            footerFound = true;
+                                            break;
+                                        }
+                                    }
+                                }
+
+                                fileLen = footerFound ? (footerEnd - i) : std::min(sig.maxCarveSize, totalBytesInBuf - i);
+                                fileData = FragmentReconstructor::reconstructStream(chunkBuffer, i, fileLen);
+                            }
+
+                            double confidence = FileClassifier::scoreIntegrity(sig, fileData, footerFound, isReconstructed);
+                            recovered.push_back({"", sig.extension, globalOffset + i, fileLen, confidence, std::move(fileData), isReconstructed});
+                            break;
                         }
-
-                        fileLen = footerFound ? (footerEnd - i) : std::min(sig.maxCarveSize, totalBytesInBuf - i);
-                        fileData = FragmentReconstructor::reconstructStream(chunkBuffer, i, fileLen);
                     }
+                }
 
-                    double confidence = FileClassifier::scoreIntegrity(sig, fileData, footerFound, isReconstructed);
-                    std::string fname = (isReconstructed ? "gap_reconstructed_" : "carved_artifact_") +
-                                        std::to_string(++count) + "." + sig.extension;
-
-                    recovered.push_back({fname, sig.extension, globalOffset + i, fileLen, confidence, std::move(fileData), isReconstructed});
-                    break;
+                globalOffset += bytesRead;
+                if (bytesRead >= OVERLAP_SIZE) {
+                    std::memcpy(chunkBuffer.data(), chunkBuffer.data() + bytesRead, OVERLAP_SIZE);
+                    carryOver = OVERLAP_SIZE;
+                } else {
+                    carryOver = 0;
                 }
             }
         }
+    }
 
-        globalOffset += bytesRead;
-        if (bytesRead >= OVERLAP_SIZE) {
-            std::memcpy(chunkBuffer.data(), chunkBuffer.data() + bytesRead, OVERLAP_SIZE);
-            carryOver = OVERLAP_SIZE;
-        } else {
-            carryOver = 0;
+    // Deduplicate boundary overlaps and assign filenames
+    std::sort(recovered.begin(), recovered.end(), [](const CarvedFile& a, const CarvedFile& b) {
+        return a.offset < b.offset;
+    });
+    
+    recovered.erase(std::unique(recovered.begin(), recovered.end(), [](const CarvedFile& a, const CarvedFile& b) {
+        return a.offset == b.offset;
+    }), recovered.end());
+
+    int count = 0;
+    for (auto& item : recovered) {
+        if (item.filename.empty()) {
+            item.filename = (item.isFragmentReconstructed ? "gap_reconstructed_" : "carved_artifact_") +
+                            std::to_string(++count) + "." + item.extension;
         }
     }
+
     return recovered;
 }
 

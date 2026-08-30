@@ -1,4 +1,3 @@
-// DriveEraserModule/HardwareSanitizationEngine.cpp
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -8,6 +7,8 @@
 #include <ntddscsi.h>
 #include <vector>
 #include <iostream>
+#include <thread>
+#include <chrono>
 
 #pragma pack(push, 1)
 typedef struct _ATA_PASS_THROUGH_EX_WITH_BUFFERS {
@@ -206,4 +207,71 @@ bool HardwareSanitizationEngine::executeATASecureErase(const std::string& physic
     AuditLogger::getInstance().log("HW_ENGINE", enhanced ? "ATA_ENHANCED_ERASE" : "ATA_STANDARD_ERASE",
                                    ok ? "SUCCESS" : "FAILED", physicalDrivePath);
     return ok;
+}
+
+bool HardwareSanitizationEngine::pollSanitizeStatus(const std::string& physicalDrivePath) {
+    HANDLE hDrive = getExclusiveDriveHandle(physicalDrivePath);
+    if (hDrive == INVALID_HANDLE_VALUE) return false;
+
+    bool isComplete = false;
+    bool isSuccess = false;
+    int maxRetries = 1800; // Allow up to 30 minutes for slow block erases
+    int currentTry = 0;
+
+    constexpr size_t nvmeCmdSize = 64; 
+    constexpr size_t logPageSize = 20; 
+    const size_t totalBufferSize = sizeof(STORAGE_PROTOCOL_COMMAND) + nvmeCmdSize + logPageSize;
+
+    std::vector<uint8_t> buffer(totalBufferSize, 0);
+
+    while (!isComplete && currentTry < maxRetries) {
+        std::fill(buffer.begin(), buffer.end(), 0);
+
+        PSTORAGE_PROTOCOL_COMMAND pCmd = reinterpret_cast<PSTORAGE_PROTOCOL_COMMAND>(buffer.data());
+        pCmd->Version = STORAGE_PROTOCOL_STRUCTURE_VERSION;
+        pCmd->Length = sizeof(STORAGE_PROTOCOL_COMMAND);
+        pCmd->ProtocolType = ProtocolTypeNvme;
+        pCmd->Flags = STORAGE_PROTOCOL_COMMAND_FLAG_ADAPTER_REQUEST;
+        pCmd->CommandLength = static_cast<ULONG>(nvmeCmdSize);
+        pCmd->DataFromDeviceTransferLength = static_cast<ULONG>(logPageSize);
+        pCmd->TimeOutValue = 10;
+        pCmd->DataFromDeviceBufferOffset = sizeof(STORAGE_PROTOCOL_COMMAND) + nvmeCmdSize;
+
+        uint8_t* nvmeCmd = pCmd->Command;
+        nvmeCmd[0] = 0x02; // Get Log Page Opcode
+        nvmeCmd[40] = 0x81; // Log Page Identifier (LID) 0x81 = Sanitize Status
+        nvmeCmd[42] = 0x04; // Number of Dwords (NUMD)
+
+        DWORD bytesReturned = 0;
+        bool ok = DeviceIoControl(hDrive, IOCTL_STORAGE_PROTOCOL_COMMAND,
+                                  pCmd, static_cast<DWORD>(totalBufferSize),
+                                  pCmd, static_cast<DWORD>(totalBufferSize),
+                                  &bytesReturned, NULL);
+
+        if (!ok) {
+            std::this_thread::sleep_for(std::chrono::seconds(1));
+            currentTry++;
+            continue;
+        }
+
+        uint8_t* logData = buffer.data() + pCmd->DataFromDeviceBufferOffset;
+        uint16_t sstat = *reinterpret_cast<uint16_t*>(&logData[2]);
+        uint8_t statusVal = sstat & 0x07; 
+
+        if (statusVal == 0x01 || statusVal == 0x04) {
+            isComplete = true;
+            isSuccess = true;
+            break;
+        } else if (statusVal == 0x03) {
+            isComplete = true;
+            isSuccess = false;
+            break;
+        }
+
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+        currentTry++;
+    }
+
+    CloseHandle(hDrive);
+    return isSuccess;
 }

@@ -25,4 +25,4 @@ add_executable(DriveEraser
     ${CARVER_SRC}
 )
 
-target_link_libraries(DriveEraser PRIVATE gdi32 comctl32 comdlg32 shlwapi ole32)
+target_link_libraries(DriveEraser PRIVATE gdi32 comctl32 comdlg32 shlwapi ole32 shell32)

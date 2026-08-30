@@ -40,6 +40,7 @@ public:
     static bool executeATASecureErase(const std::string& physicalDrivePath, bool enhanced);
     static bool executeNVMeSanitize(const std::string& physicalDrivePath, HardwareSanitizeMethod method);
     static bool executeTrimDeallocate(const std::string& volumeOrDrivePath, uint64_t totalBytes);
+    static bool pollSanitizeStatus(const std::string& physicalDrivePath);
 
 private:
     static HANDLE getExclusiveDriveHandle(const std::string& path);

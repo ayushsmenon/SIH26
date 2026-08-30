@@ -38,6 +38,7 @@ public:
 class VerificationModule {
 public:
     static bool verify(const std::string& path, uint8_t expectedByte = 0x00, size_t samplePoints = 200);
+    static bool verifyRandom(const std::string& path, size_t samplePoints = 200);
 };
 
 class DriveEraser {

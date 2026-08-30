@@ -53,4 +53,4 @@ g++ -std=c++17 -O3 -mwindows -DNOMINMAX -ICommon -IDriveEraserModule -IFileErase
     FileCarverModule/JournalArtifactParser.cpp `
     FileCarverModule/TimestompDetector.cpp `
     FileCarverModule/FileCarver.cpp `
-    -lgdi32 -lcomctl32 -lcomdlg32 -lshlwapi -o DriveEraser.exe
+    -lgdi32 -lcomctl32 -lcomdlg32 -lshlwapi -lshell32 -o DriveEraser.exe

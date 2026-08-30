@@ -22,6 +22,7 @@
 #include "DriveEraser.hpp"
 #include "FileEraser.hpp"
 #include "FileCarver.hpp"
+#include "TimestompDetector.hpp"
 #include "ForensicIntegrityEngine.hpp"
 
 #define IDC_DRIVE_COMBO         1001
@@ -59,6 +60,31 @@ static UIViewMode g_currentMode = UIViewMode::FILE_EXPLORER;
 
 static std::mutex g_dataMutex;
 static std::vector<CarvedFile> g_carvedCache;
+
+static volatile bool g_operationInProgress = false;
+
+static void setActionControlsEnabled(BOOL enable) {
+    int ids[] = {
+        IDC_BTN_OPEN_DIR, IDC_BTN_INGEST_IMG, IDC_BTN_NAV_UP,
+        IDC_BTN_SECURE_DEL, IDC_BTN_WIPE_DRIVE, IDC_BTN_CARVE_SCAN,
+        IDC_BTN_RECOVER_SEL, IDC_BTN_PARITY_CHK, IDC_BTN_REPORT,
+        IDC_DRIVE_COMBO
+    };
+    for (int id : ids) {
+        HWND h = GetDlgItem(g_hMainWnd, id);
+        if (h) EnableWindow(h, enable);
+    }
+}
+
+static void beginOperation() {
+    g_operationInProgress = true;
+    setActionControlsEnabled(FALSE);
+}
+
+static void endOperation() {
+    g_operationInProgress = false;
+    setActionControlsEnabled(TRUE);
+}
 
 void appendLog(const std::string& text) {
     if (!g_hStatusLog) return;
@@ -423,7 +449,14 @@ void UIManager::executeIngestForensicImage() {
 }
 
 void UIManager::verifyParityIntegrity() {
-    appendLog("[PARITY AUDIT] Running Key-Tied HMAC integrity audit against disk vault...");
+    if (g_operationInProgress) return;
+
+    if (g_currentMode != UIViewMode::FILE_EXPLORER) {
+        MessageBoxA(NULL, "Switch back to Explorer view to verify file integrity.", "Notice", MB_ICONINFORMATION);
+        return;
+    }
+
+    appendLog("[PARITY AUDIT] Running Key-Tied HMAC and Timestomp anomaly audits...");
     if (!g_currentDriveRoot.empty()) {
         AuditLogger::getInstance().loadVaultFromDisk(g_currentDriveRoot);
     }
@@ -431,7 +464,7 @@ void UIManager::verifyParityIntegrity() {
     int total = ListView_GetItemCount(g_hListView);
     std::vector<std::string> pathsToVerify;
     for (int i = 0; i < total; ++i) {
-        char pathBuf[512] = {0};
+        char pathBuf[1024] = {0};
         ListView_GetItemText(g_hListView, i, 3, pathBuf, sizeof(pathBuf));
         std::string p(pathBuf);
         if (!p.empty() && p.find("[Back") == std::string::npos) {
@@ -439,33 +472,40 @@ void UIManager::verifyParityIntegrity() {
         }
     }
 
-    if (pathsToVerify.empty()) {
-        appendLog("[PARITY AUDIT] No files in current view to verify.");
-        return;
-    }
+    if (pathsToVerify.empty()) return;
 
+    beginOperation();
     HWND hwnd = g_hMainWnd;
+    
     std::thread([pathsToVerify, hwnd]() {
+        bool alertTriggered = false;
+
         for (size_t i = 0; i < pathsToVerify.size(); ++i) {
             const auto& p = pathsToVerify[i];
+            
             std::string statusResult;
             AuditLogger::getInstance().verifyTamperResistance(p, statusResult);
-            
+            TimestompAnomaly anomaly = TimestompDetector::analyzeFile(p);
+
             std::string logLine;
-            if (statusResult == "INTEGRITY_INTACT") {
+            if (anomaly.isTampered) {
+                logLine = " [TIMESTOMP ALERT: " + anomaly.detectionReason + "] " + p;
+                alertTriggered = true;
+            } else if (statusResult == "INTEGRITY_INTACT") {
                 logLine = " [VALID INTACT] " + p;
             } else if (statusResult == "LEGITIMATE_SECURE_ERASE") {
                 logLine = " [SANCTIONED SHRED] " + p + " (Verified Permanently Destroyed)";
             } else {
                 logLine = " [CRITICAL ALERT: " + statusResult + "] " + p;
+                alertTriggered = true;
             }
 
             auto* msg = new std::string(logLine);
             PostMessageA(hwnd, WM_APP_APPEND_LOG, (WPARAM)msg, 0);
-
-            int pct = static_cast<int>(((i + 1) * 100) / pathsToVerify.size());
-            PostMessageA(hwnd, WM_APP_PROGRESS_SET, pct, 0);
+            PostMessageA(hwnd, WM_APP_PROGRESS_SET, static_cast<int>(((i + 1) * 100) / pathsToVerify.size()), 0);
         }
+        
+        if (alertTriggered) PostMessageA(hwnd, WM_APP_VAULT_ALERT, 0, 0);
         PostMessageA(hwnd, WM_APP_PARITY_COMPLETE, 0, 0);
     }).detach();
 }
