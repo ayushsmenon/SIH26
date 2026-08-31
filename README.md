@@ -32,7 +32,7 @@ A comprehensive C++ application built for cybersecurity professionals and forens
 Open PowerShell as an Administrator, navigate to the `SIH26` directory, and run the following command to compile the entire project into a single executable:
 
 ```powershell
-g++ -std=c++17 -O3 -mwindows -DNOMINMAX -ICommon -IDriveEraserModule -IFileEraserModule -IFileCarverModule `
+g++ -std=c++17 -O3 -mwindows -static -static-libgcc -static-libstdc++ -DNOMINMAX -ICommon -IDriveEraserModule -IFileEraserModule -IFileCarverModule `
     main.cpp `
     Common/AuditLogger.cpp `
     Common/UIManager.cpp `
@@ -53,4 +53,4 @@ g++ -std=c++17 -O3 -mwindows -DNOMINMAX -ICommon -IDriveEraserModule -IFileErase
     FileCarverModule/JournalArtifactParser.cpp `
     FileCarverModule/TimestompDetector.cpp `
     FileCarverModule/FileCarver.cpp `
-    -lgdi32 -lcomctl32 -lcomdlg32 -lshlwapi -lshell32 -o DriveEraser.exe
+    -lgdi32 -lcomctl32 -lcomdlg32 -lshlwapi -o DriveEraser.exe
